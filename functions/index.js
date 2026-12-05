@@ -11,6 +11,8 @@ const FieldValue = admin.firestore.FieldValue;
 
 setGlobalOptions({ region: 'asia-southeast1' });
 
+const MYT_OFFSET_MS = 8 * 60 * 60 * 1000; // waktu Malaysia UTC+8
+
 const ROLES = ['setiausaha', 'pengerusi', 'bendahari', 'penolong_bendahari', 'pemeriksa', 'ak'];
 
 // ---------- Pembantu ----------
@@ -235,29 +237,57 @@ exports.approveVoucher = onCall(async (req) => {
 
 // ---------- Kutipan (duit masuk) ----------
 
+const KIND_LABEL = { peti: 'Buka peti tabung', qr: 'QR DuitNow', bank: 'Pindahan bank', tunai: 'Tunai di kaunter' };
+
 exports.recordCollection = onCall(async (req) => {
-  const { masjidId, fundId, kind, amountSen, slipNo, witnesses, description } = req.data || {};
+  const { masjidId, fundId, kind, amountSen, date, slipNo, receiptNo, witnessNames, description } = req.data || {};
   requireString(masjidId, 'masjidId');
   requireRole(req.auth, masjidId, ['penolong_bendahari', 'bendahari']);
   requireString(fundId, 'Dana');
   requireSen(amountSen);
-  if (!['peti', 'qr', 'bank', 'tunai'].includes(kind)) throw new HttpsError('invalid-argument', 'Jenis kutipan tidak sah.');
+  if (!KIND_LABEL[kind]) throw new HttpsError('invalid-argument', 'Jenis kutipan tidak sah.');
+
+  // Tarikh kutipan 'YYYY-MM-DD' (waktu Malaysia). Kosong = hari ini.
+  let when = new Date();
+  if (date) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+    if (!m) throw new HttpsError('invalid-argument', 'Tarikh tidak sah.');
+    when = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12) - MYT_OFFSET_MS);
+    if (when > new Date()) throw new HttpsError('invalid-argument', 'Tarikh tidak boleh pada masa hadapan.');
+  }
+  const myt = new Date(when.getTime() + MYT_OFFSET_MS);
+  const ym = `${myt.getUTCFullYear()}-${String(myt.getUTCMonth() + 1).padStart(2, '0')}`;
+
+  const names = Array.isArray(witnessNames)
+    ? witnessNames.map((n) => String(n).trim()).filter(Boolean).slice(0, 10) : [];
 
   const fundRef = db.collection('funds').doc(fundId);
   const cRef = db.collection('collections').doc();
+  const monthlyRef = db.collection('reports').doc(`${masjidId}_bulanan_${ym}`);
+  const yearlyRef = db.collection('reports').doc(`${masjidId}_tahunan_${ym.slice(0, 4)}`);
 
   await db.runTransaction(async (tx) => {
-    const fund = await tx.get(fundRef);
-    if (!fund.exists || fund.data().masjidId !== masjidId) throw new HttpsError('invalid-argument', 'Dana tidak sah.');
+    const [fund, monthly, yearly] = await Promise.all([tx.get(fundRef), tx.get(monthlyRef), tx.get(yearlyRef)]);
+    if (!fund.exists || fund.data().masjidId !== masjidId || !fund.data().active) {
+      throw new HttpsError('invalid-argument', 'Dana tidak sah.');
+    }
+    // Tempoh yang laporannya sudah dihantar kepada Majlis Agama dikunci
+    if (monthly.exists || yearly.exists) {
+      throw new HttpsError('failed-precondition', 'Laporan tempoh ini sudah dihantar kepada Majlis Agama. Kutipan tidak boleh direkod pada tarikh itu.');
+    }
     tx.set(cRef, {
-      masjidId, fundId, kind, amountSen, slipNo: slipNo || null,
-      witnesses: Array.isArray(witnesses) ? witnesses : [],
-      date: FieldValue.serverTimestamp(), createdBy: req.auth.uid, createdAt: FieldValue.serverTimestamp(),
+      masjidId, fundId, kind, amountSen, date: when,
+      slipNo: slipNo ? String(slipNo).trim() : null,
+      receiptNo: receiptNo ? String(receiptNo).trim() : null,
+      witnessNames: names,
+      description: description ? String(description).trim() : '',
+      createdBy: req.auth.uid, createdAt: FieldValue.serverTimestamp(),
     });
     tx.update(fundRef, { balanceSen: (fund.data().balanceSen || 0) + amountSen });
     tx.set(db.collection('ledgerEntries').doc(), {
-      masjidId, fundId, date: FieldValue.serverTimestamp(), direction: 'in', amountSen,
-      source: 'collection', refId: cRef.id, description: description || `Kutipan ${kind}`,
+      masjidId, fundId, date: when, direction: 'in', amountSen,
+      source: 'collection', refId: cRef.id,
+      description: description ? String(description).trim() : KIND_LABEL[kind],
       reversalOf: null, createdBy: req.auth.uid, createdAt: FieldValue.serverTimestamp(),
     });
     audit(tx, masjidId, req.auth.uid, 'recordCollection', cRef.id);
@@ -268,7 +298,6 @@ exports.recordCollection = onCall(async (req) => {
 // ---------- Hantar laporan kepada Majlis Agama ----------
 
 // Tempoh 'YYYY-MM' (bulanan) atau 'YYYY' (tahunan) -> [mula, tamat) dalam waktu Malaysia (UTC+8)
-const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
 function periodRange(type, period) {
   const monthly = type === 'bulanan';
   const m = monthly ? /^(\d{4})-(\d{2})$/.exec(period) : /^(\d{4})$/.exec(period);

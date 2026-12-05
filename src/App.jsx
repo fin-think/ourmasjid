@@ -8,6 +8,7 @@ import Baucar from './pages/Baucar.jsx';
 import Placeholder from './pages/Placeholder.jsx';
 import PengurusanAjk from './pages/PengurusanAjk.jsx';
 import Laporan from './pages/Laporan.jsx';
+import Kutipan from './pages/Kutipan.jsx';
 
 export default function App() {
   const { loading, user, role } = useAuth();
@@ -38,7 +39,7 @@ export default function App() {
         <Route path="baucar" element={<Baucar />} />
         <Route path="dana" element={<Placeholder title="Dana" />} />
         <Route path="buku-tunai" element={<Placeholder title="Buku tunai" />} />
-        <Route path="kutipan" element={<Placeholder title="Kutipan" />} />
+        <Route path="kutipan" element={<Kutipan />} />
         <Route path="penyesuaian" element={<Placeholder title="Penyesuaian bank" />} />
         <Route path="laporan" element={<Laporan />} />
         <Route path="ajk" element={<PengurusanAjk />} />

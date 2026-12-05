@@ -100,7 +100,7 @@ name, email, phone, createdAt. Profil sahaja; peranan di `memberships`.
 | createdAt, updatedAt | timestamp | |
 
 ### `collections/{collectionId}` (kutipan)
-masjidId, fundId, kind (`peti` \| `qr` \| `bank` \| `tunai`), amountSen, date, witnesses (uid[]), slipNo, receiptNo, createdBy, createdAt.
+masjidId, fundId, kind (`peti` \| `qr` \| `bank` \| `tunai`), amountSen, date (tarikh kutipan, boleh tarikh lepas), witnessNames (string[], saksi buka peti), slipNo, receiptNo, description, createdBy, createdAt. Tidak boleh direkod pada tempoh yang laporannya sudah dihantar.
 
 ### `bankLines/{lineId}`
 masjidId, statementMonth (`2026-11`), date, description, amountSen, direction, matchedRef (id ledger atau null), status (`belum` \| `dipadan` \| `diabaikan`).
