@@ -20,7 +20,7 @@ export default function Layout() {
 
   return (
     <div className="min-h-screen flex flex-wrap">
-      <aside className="w-full md:w-60 bg-hijau text-white p-3 flex md:flex-col gap-1 flex-wrap">
+      <aside className="print:hidden w-full md:w-60 bg-hijau text-white p-3 flex md:flex-col gap-1 flex-wrap">
         <div className="px-3 py-2 w-full">
           <div className="text-lg font-extrabold">OurMasjid</div>
           {Object.keys(roles).length > 1 ? (
@@ -42,7 +42,7 @@ export default function Layout() {
           <button onClick={logout} className="mt-2 underline">Log keluar</button>
         </div>
       </aside>
-      <main className="flex-1 min-w-0 p-6 md:p-8" style={{ flexBasis: 560 }}>
+      <main className="flex-1 min-w-0 p-6 md:p-8 print:p-0" style={{ flexBasis: 560 }}>
         <Outlet />
       </main>
     </div>

@@ -12,3 +12,8 @@
 }
 
 body { @apply bg-krim text-teks font-sans; }
+
+@media print {
+  @page { size: A4; margin: 18mm; }
+  body { background: white; }
+}

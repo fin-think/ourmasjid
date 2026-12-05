@@ -111,8 +111,10 @@ masjidId, statementMonth (`2026-11`), date, description, amountSen, direction, m
 | masjidId, councilId | string | |
 | period | string | `2026-11` atau `2026` |
 | type | `bulanan` \| `tahunan` | |
-| status | `draf` \| `dihantar` | dikunci selepas dihantar |
-| snapshot | map | baki setiap dana pada masa hantar |
+| status | `dihantar` | dikunci selepas dihantar; id = `{masjidId}_{type}_{period}` |
+| masjidName | string | |
+| funds | map | `{fundId: {name, restricted, openingSen, inSen, outSen, closingSen}}` dikira daripada lejar |
+| totals | map | jumlah semua dana |
 | submittedBy, submittedAt | | |
 
 ### `stateRules/{state}`

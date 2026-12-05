@@ -82,8 +82,9 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // id laporan = {masjidId}_{type}_{period}, jadi AJK boleh semak status walaupun laporan belum wujud
     match /reports/{id} {
-      allow read: if isAjk(resource.data.masjidId) || isAdmin()
+      allow read: if isAjk(id.split('_')[0]) || isAdmin()
         || (signedIn() && resource.data.status == 'dihantar' && resource.data.councilId == request.auth.token.c);
       allow write: if false;
     }

@@ -267,26 +267,64 @@ exports.recordCollection = onCall(async (req) => {
 
 // ---------- Hantar laporan kepada Majlis Agama ----------
 
+// Tempoh 'YYYY-MM' (bulanan) atau 'YYYY' (tahunan) -> [mula, tamat) dalam waktu Malaysia (UTC+8)
+const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
+function periodRange(type, period) {
+  const monthly = type === 'bulanan';
+  const m = monthly ? /^(\d{4})-(\d{2})$/.exec(period) : /^(\d{4})$/.exec(period);
+  if (!m) throw new HttpsError('invalid-argument', 'Tempoh tidak sah.');
+  const y = Number(m[1]);
+  const mo = monthly ? Number(m[2]) - 1 : 0;
+  if (mo < 0 || mo > 11) throw new HttpsError('invalid-argument', 'Bulan tidak sah.');
+  const start = new Date(Date.UTC(y, mo, 1) - MYT_OFFSET_MS);
+  const end = new Date(Date.UTC(monthly ? y : y + 1, monthly ? mo + 1 : 0, 1) - MYT_OFFSET_MS);
+  return { start, end };
+}
+
 exports.submitReport = onCall(async (req) => {
   const { masjidId, period, type } = req.data || {};
   requireString(masjidId, 'masjidId');
   requireRole(req.auth, masjidId, ['setiausaha', 'bendahari']);
   requireString(period, 'Tempoh');
   if (!['bulanan', 'tahunan'].includes(type)) throw new HttpsError('invalid-argument', 'Jenis laporan tidak sah.');
+  const { start, end } = periodRange(type, period);
+  if (end > new Date()) throw new HttpsError('failed-precondition', 'Tempoh ini belum tamat. Hantar selepas hujung tempoh.');
 
   const reportRef = db.collection('reports').doc(`${masjidId}_${type}_${period}`);
   const masjidRef = db.collection('masjids').doc(masjidId);
-  const funds = await db.collection('funds').where('masjidId', '==', masjidId).get();
+
+  // Kira penyata dana daripada lejar: baki awal, terimaan, belanja, baki akhir
+  const [fundsSnap, ledgerSnap] = await Promise.all([
+    db.collection('funds').where('masjidId', '==', masjidId).get(),
+    db.collection('ledgerEntries').where('masjidId', '==', masjidId).where('date', '<', end).get(),
+  ]);
+  const funds = {};
+  fundsSnap.forEach((f) => {
+    funds[f.id] = { name: f.data().name, restricted: !!f.data().restricted, openingSen: 0, inSen: 0, outSen: 0, closingSen: 0 };
+  });
+  ledgerSnap.forEach((e) => {
+    const d = e.data();
+    const f = funds[d.fundId];
+    if (!f || !d.date) return;
+    const signed = d.direction === 'in' ? d.amountSen : -d.amountSen;
+    if (d.date.toDate() < start) f.openingSen += signed;
+    else if (d.direction === 'in') f.inSen += d.amountSen;
+    else f.outSen += d.amountSen;
+  });
+  const totals = { openingSen: 0, inSen: 0, outSen: 0, closingSen: 0 };
+  Object.values(funds).forEach((f) => {
+    f.closingSen = f.openingSen + f.inSen - f.outSen;
+    for (const k of Object.keys(totals)) totals[k] += f[k];
+  });
 
   await db.runTransaction(async (tx) => {
     const [existing, masjid] = await Promise.all([tx.get(reportRef), tx.get(masjidRef)]);
     if (existing.exists && existing.data().status === 'dihantar') {
       throw new HttpsError('already-exists', 'Laporan tempoh ini sudah dihantar dan dikunci.');
     }
-    const snapshot = {};
-    funds.forEach((f) => { snapshot[f.id] = { name: f.data().name, balanceSen: f.data().balanceSen || 0 }; });
     tx.set(reportRef, {
-      masjidId, councilId: masjid.data().councilId, period, type, status: 'dihantar', snapshot,
+      masjidId, masjidName: masjid.data().name, councilId: masjid.data().councilId,
+      period, type, status: 'dihantar', funds, totals,
       submittedBy: req.auth.uid, submittedAt: FieldValue.serverTimestamp(),
     });
     audit(tx, masjidId, req.auth.uid, 'submitReport', reportRef.id);
