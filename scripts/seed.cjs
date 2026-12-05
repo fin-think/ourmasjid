@@ -45,7 +45,7 @@ async function main() {
   await admin.auth().setCustomUserClaims(user.uid, { ...claims, m: { ...(claims.m || {}), [masjidRef.id]: 'setiausaha' } });
   await db.doc(`users/${user.uid}`).set({ email, name: '', createdAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
   await db.doc(`memberships/${masjidRef.id}_${user.uid}`).set({
-    masjidId: masjidRef.id, uid: user.uid, role: 'setiausaha', jawatan: 'Setiausaha', status: 'aktif',
+    masjidId: masjidRef.id, uid: user.uid, role: 'setiausaha', jawatan: 'Setiausaha', status: 'aktif', name: '', email,
     invitedBy: 'platform', createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
 

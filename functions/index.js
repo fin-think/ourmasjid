@@ -80,11 +80,16 @@ exports.inviteAjk = onCall(async (req) => {
 
   const memRef = db.collection('memberships').doc(`${masjidId}_${user.uid}`);
   await db.runTransaction(async (tx) => {
+    const existing = await tx.get(memRef);
+    if (existing.exists && existing.data().role === 'setiausaha') {
+      throw new HttpsError('failed-precondition', 'Akaun ini ialah Setiausaha dan tidak boleh ditukar di sini.');
+    }
     tx.set(db.collection('users').doc(user.uid), {
       name: name || user.displayName || '', email: cleanEmail, createdAt: FieldValue.serverTimestamp(),
     }, { merge: true });
     tx.set(memRef, {
       masjidId, uid: user.uid, role, jawatan: jawatan || role, status: 'dijemput',
+      name: name || user.displayName || '', email: cleanEmail,
       invitedBy: req.auth.uid, createdAt: FieldValue.serverTimestamp(),
     });
     audit(tx, masjidId, req.auth.uid, 'inviteAjk', memRef.id);

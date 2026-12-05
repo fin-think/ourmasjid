@@ -6,6 +6,7 @@ import Login from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Baucar from './pages/Baucar.jsx';
 import Placeholder from './pages/Placeholder.jsx';
+import PengurusanAjk from './pages/PengurusanAjk.jsx';
 
 export default function App() {
   const { loading, user, role } = useAuth();
@@ -39,7 +40,7 @@ export default function App() {
         <Route path="kutipan" element={<Placeholder title="Kutipan" />} />
         <Route path="penyesuaian" element={<Placeholder title="Penyesuaian bank" />} />
         <Route path="laporan" element={<Placeholder title="Laporan" />} />
-        <Route path="ajk" element={<Placeholder title="Pengurusan AJK" />} />
+        <Route path="ajk" element={<PengurusanAjk />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Route>
     </Routes>

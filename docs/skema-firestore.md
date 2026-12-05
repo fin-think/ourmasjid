@@ -54,6 +54,7 @@ name, email, phone, createdAt. Profil sahaja; peranan di `memberships`.
 | masjidId, uid | string | |
 | role | string | lihat jadual peranan |
 | jawatan | string | nama jawatan sebenar (boleh lain daripada role) |
+| name, email | string | salinan untuk senarai AJK (rules tidak benarkan baca `users` orang lain) |
 | status | `dijemput` \| `aktif` \| `tidak_aktif` | |
 | invitedBy | uid | Setiausaha yang cipta |
 | createdAt | timestamp | |
