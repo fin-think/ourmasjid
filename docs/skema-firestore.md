@@ -1,0 +1,124 @@
+# Skema Firestore — OurMasjid (Fasa pilot)
+
+Prinsip:
+
+1. **Setiap dokumen ada `masjidId`** (kecuali `councils`, `users`, `stateRules`). Koleksi peringkat atas, bukan subkoleksi bersarang, supaya mudah dipindah ke PostgreSQL.
+2. **Wang dalam sen (integer).** RM 12.50 disimpan sebagai `1250`. Tiada nombor perpuluhan.
+3. **Semua tulisan kewangan melalui Cloud Functions.** Pelayar hanya membaca. Rules menolak tulisan terus.
+4. **`ledgerEntries` tidak boleh diubah atau dipadam.** Pembetulan dibuat dengan entri pembalikan (`reversalOf`).
+5. **Baki dana dikemas kini dalam transaksi Firestore** bersama entri lejar, supaya tidak pernah lari.
+
+## Peranan (custom claims)
+
+Token pengguna membawa:
+
+```json
+{ "m": { "<masjidId>": "<peranan>" }, "c": "<councilId>", "admin": true }
+```
+
+| Peranan (`role`) | Jawatan | Boleh buat |
+| --- | --- | --- |
+| `setiausaha` | Setiausaha | Akaun utama. Cipta/nyahaktif akaun AJK, hantar laporan ke Majlis Agama, baca semua |
+| `pengerusi` | Pengerusi | Approver: lulus atau tolak baucar |
+| `bendahari` | Bendahari | Checker: semak baucar; urus kutipan dan penyesuaian bank |
+| `penolong_bendahari` | Penolong Bendahari | Maker: sedia baucar, rekod kutipan |
+| `pemeriksa` | Pemeriksa Kira-Kira | Baca sahaja |
+| `ak` | Ahli Kariah | Data sendiri + ringkasan awam masjid (Fasa 2) |
+
+`c` = pegawai Majlis Agama bagi majlis itu (Fasa 3). `admin` = pentadbir platform.
+
+## Koleksi
+
+### `councils/{councilId}`
+| Medan | Jenis | Nota |
+| --- | --- | --- |
+| name | string | contoh "MAIWP / JAWI" |
+| state | string | `WP` |
+
+### `masjids/{masjidId}`
+| Medan | Jenis | Nota |
+| --- | --- | --- |
+| name, address | string | |
+| councilId | string | rujukan `councils` |
+| state | string | untuk `stateRules` |
+| type | `masjid` \| `surau` | |
+| status | `pilot` \| `aktif` \| `tidak_aktif` | |
+| createdAt | timestamp | |
+
+### `users/{uid}`
+name, email, phone, createdAt. Profil sahaja; peranan di `memberships`.
+
+### `memberships/{masjidId}_{uid}`
+| Medan | Jenis | Nota |
+| --- | --- | --- |
+| masjidId, uid | string | |
+| role | string | lihat jadual peranan |
+| jawatan | string | nama jawatan sebenar (boleh lain daripada role) |
+| status | `dijemput` \| `aktif` \| `tidak_aktif` | |
+| invitedBy | uid | Setiausaha yang cipta |
+| createdAt | timestamp | |
+
+### `funds/{fundId}`
+| Medan | Jenis | Nota |
+| --- | --- | --- |
+| masjidId, name | string | |
+| type | `am` \| `pembangunan` \| `wakaf` \| `khairat` \| `kebajikan` \| `bantuan` \| `kempen` \| `lain` | |
+| restricted | bool | dana terikat (wakaf, khairat, bantuan) |
+| tpri | bool | perlu akaun bank berasingan (LHDN) |
+| balanceSen | int | dikemas kini oleh Functions sahaja |
+| qrLabel | string? | label QR DuitNow tabung ini |
+| public | bool | dipapar kepada Ahli Kariah |
+| active | bool | |
+
+### `ledgerEntries/{entryId}` — tidak boleh diubah
+| Medan | Jenis | Nota |
+| --- | --- | --- |
+| masjidId, fundId | string | |
+| date | timestamp | tarikh transaksi |
+| direction | `in` \| `out` | |
+| amountSen | int | sentiasa positif |
+| source | `opening` \| `collection` \| `voucher` \| `transfer` \| `reversal` | |
+| refId | string | id baucar / kutipan |
+| description | string | |
+| reversalOf | string? | id entri yang dibalikkan |
+| createdBy | uid | |
+| createdAt | timestamp | |
+
+### `vouchers/{voucherId}`
+| Medan | Jenis | Nota |
+| --- | --- | --- |
+| masjidId, fundId | string | |
+| no | string | `BV-0001`, ikut masjid |
+| payee, description | string | |
+| amountSen | int | |
+| attachments | string[] | laluan Storage |
+| status | `menunggu_semakan` \| `menunggu_kelulusan` \| `lulus_dibayar` \| `ditolak` | |
+| makerUid, checkerUid, approverUid | uid | approver ≠ maker |
+| rejectReason | string? | |
+| history | array | `{ at, by, action, note }` |
+| createdAt, updatedAt | timestamp | |
+
+### `collections/{collectionId}` (kutipan)
+masjidId, fundId, kind (`peti` \| `qr` \| `bank` \| `tunai`), amountSen, date, witnesses (uid[]), slipNo, receiptNo, createdBy, createdAt.
+
+### `bankLines/{lineId}`
+masjidId, statementMonth (`2026-11`), date, description, amountSen, direction, matchedRef (id ledger atau null), status (`belum` \| `dipadan` \| `diabaikan`).
+
+### `reports/{reportId}`
+| Medan | Jenis | Nota |
+| --- | --- | --- |
+| masjidId, councilId | string | |
+| period | string | `2026-11` atau `2026` |
+| type | `bulanan` \| `tahunan` | |
+| status | `draf` \| `dihantar` | dikunci selepas dihantar |
+| snapshot | map | baki setiap dana pada masa hantar |
+| submittedBy, submittedAt | | |
+
+### `stateRules/{state}`
+Had kuasa baucar, bilangan saksi buka peti, tarikh akhir laporan, nama jawatan. Nilai WP menunggu garis panduan JAWI.
+
+### `auditLog/{logId}`
+masjidId, uid, action, target, at. Ditulis oleh Functions sahaja.
+
+### Fasa 2 (Ahli Kariah) — dirancang
+`aduan`, `kempen`, `kehadiran`, `mata`, `khairatMembers`. Skema diperincikan semasa Fasa 2.

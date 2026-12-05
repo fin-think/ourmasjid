@@ -1,0 +1,11 @@
+{
+  "indexes": [
+    { "collectionGroup": "vouchers", "queryScope": "COLLECTION",
+      "fields": [{ "fieldPath": "masjidId", "order": "ASCENDING" }, { "fieldPath": "createdAt", "order": "DESCENDING" }] },
+    { "collectionGroup": "ledgerEntries", "queryScope": "COLLECTION",
+      "fields": [{ "fieldPath": "masjidId", "order": "ASCENDING" }, { "fieldPath": "date", "order": "DESCENDING" }] },
+    { "collectionGroup": "funds", "queryScope": "COLLECTION",
+      "fields": [{ "fieldPath": "masjidId", "order": "ASCENDING" }, { "fieldPath": "name", "order": "ASCENDING" }] }
+  ],
+  "fieldOverrides": []
+}

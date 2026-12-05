@@ -1,0 +1,24 @@
+rules_version = '2';
+
+// Lampiran baucar: masjids/{masjidId}/vouchers/{fail}
+service firebase.storage {
+  match /b/{bucket}/o {
+    function roleAt(masjidId) {
+      return request.auth != null && request.auth.token.m is map && masjidId in request.auth.token.m
+        ? request.auth.token.m[masjidId] : null;
+    }
+
+    match /masjids/{masjidId}/vouchers/{file} {
+      allow read: if roleAt(masjidId) in ['setiausaha', 'pengerusi', 'bendahari', 'penolong_bendahari', 'pemeriksa'];
+      // Maker dan Bendahari boleh muat naik; PDF atau gambar, maksimum 10 MB
+      allow create: if roleAt(masjidId) in ['penolong_bendahari', 'bendahari']
+        && request.resource.size < 10 * 1024 * 1024
+        && (request.resource.contentType.matches('image/.*') || request.resource.contentType == 'application/pdf');
+      allow update, delete: if false;
+    }
+
+    match /{all=**} {
+      allow read, write: if false;
+    }
+  }
+}

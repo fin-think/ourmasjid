@@ -1,0 +1,290 @@
+// OurMasjid — Cloud Functions (Fasa pilot)
+// Semua tulisan kewangan berlaku di sini, bukan di pelayar.
+
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { setGlobalOptions } = require('firebase-functions/v2');
+const admin = require('firebase-admin');
+
+admin.initializeApp();
+const db = admin.firestore();
+const FieldValue = admin.firestore.FieldValue;
+
+setGlobalOptions({ region: 'asia-southeast1' });
+
+const ROLES = ['setiausaha', 'pengerusi', 'bendahari', 'penolong_bendahari', 'pemeriksa', 'ak'];
+
+// ---------- Pembantu ----------
+
+function roleOf(auth, masjidId) {
+  if (!auth) throw new HttpsError('unauthenticated', 'Sila log masuk.');
+  const m = auth.token.m || {};
+  return m[masjidId] || null;
+}
+
+function requireRole(auth, masjidId, allowed) {
+  const role = roleOf(auth, masjidId);
+  if (!allowed.includes(role)) {
+    throw new HttpsError('permission-denied', 'Peranan anda tidak dibenarkan untuk tindakan ini.');
+  }
+  return role;
+}
+
+function requireString(v, name) {
+  if (typeof v !== 'string' || !v.trim()) throw new HttpsError('invalid-argument', `${name} diperlukan.`);
+  return v.trim();
+}
+
+function requireSen(v) {
+  if (!Number.isInteger(v) || v <= 0) {
+    throw new HttpsError('invalid-argument', 'Jumlah mesti integer sen yang positif.');
+  }
+  return v;
+}
+
+function audit(tx, masjidId, uid, action, target) {
+  tx.set(db.collection('auditLog').doc(), {
+    masjidId, uid, action, target, at: FieldValue.serverTimestamp(),
+  });
+}
+
+async function setMasjidClaim(uid, masjidId, role) {
+  const user = await admin.auth().getUser(uid);
+  const claims = user.customClaims || {};
+  const m = { ...(claims.m || {}) };
+  if (role) m[masjidId] = role; else delete m[masjidId];
+  await admin.auth().setCustomUserClaims(uid, { ...claims, m });
+}
+
+// ---------- Pengurusan AJK (Setiausaha sahaja) ----------
+
+// Setiausaha cipta/jemput akaun AJK. Pulangkan pautan tetap kata laluan untuk dihantar.
+exports.inviteAjk = onCall(async (req) => {
+  const { masjidId, name, email, role, jawatan } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireRole(req.auth, masjidId, ['setiausaha']);
+  const cleanEmail = requireString(email, 'Emel').toLowerCase();
+  if (!ROLES.includes(role) || role === 'ak') {
+    throw new HttpsError('invalid-argument', 'Peranan AJK tidak sah.');
+  }
+  if (role === 'setiausaha') {
+    throw new HttpsError('invalid-argument', 'Akaun Setiausaha hanya dicipta oleh pentadbir platform.');
+  }
+
+  let user;
+  try {
+    user = await admin.auth().getUserByEmail(cleanEmail);
+  } catch (e) {
+    if (e.code !== 'auth/user-not-found') throw e;
+    user = await admin.auth().createUser({ email: cleanEmail, displayName: requireString(name, 'Nama') });
+  }
+
+  const memRef = db.collection('memberships').doc(`${masjidId}_${user.uid}`);
+  await db.runTransaction(async (tx) => {
+    tx.set(db.collection('users').doc(user.uid), {
+      name: name || user.displayName || '', email: cleanEmail, createdAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    tx.set(memRef, {
+      masjidId, uid: user.uid, role, jawatan: jawatan || role, status: 'dijemput',
+      invitedBy: req.auth.uid, createdAt: FieldValue.serverTimestamp(),
+    });
+    audit(tx, masjidId, req.auth.uid, 'inviteAjk', memRef.id);
+  });
+  await setMasjidClaim(user.uid, masjidId, role);
+
+  const link = await admin.auth().generatePasswordResetLink(cleanEmail);
+  return { uid: user.uid, setPasswordLink: link };
+});
+
+// Setiausaha nyahaktif akaun AJK
+exports.deactivateAjk = onCall(async (req) => {
+  const { masjidId, uid } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireString(uid, 'uid');
+  requireRole(req.auth, masjidId, ['setiausaha']);
+  if (uid === req.auth.uid) throw new HttpsError('failed-precondition', 'Tidak boleh nyahaktif akaun sendiri.');
+
+  const memRef = db.collection('memberships').doc(`${masjidId}_${uid}`);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(memRef);
+    if (!snap.exists) throw new HttpsError('not-found', 'Akaun tiada.');
+    tx.update(memRef, { status: 'tidak_aktif' });
+    audit(tx, masjidId, req.auth.uid, 'deactivateAjk', memRef.id);
+  });
+  await setMasjidClaim(uid, masjidId, null);
+  return { ok: true };
+});
+
+// ---------- Baucar: Maker -> Checker -> Approver ----------
+
+exports.createVoucher = onCall(async (req) => {
+  const { masjidId, fundId, payee, description, amountSen, attachments } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireRole(req.auth, masjidId, ['penolong_bendahari', 'bendahari']);
+  requireString(fundId, 'Dana');
+  requireString(payee, 'Penerima');
+  requireString(description, 'Butiran');
+  requireSen(amountSen);
+
+  const masjidRef = db.collection('masjids').doc(masjidId);
+  const fundRef = db.collection('funds').doc(fundId);
+  const vRef = db.collection('vouchers').doc();
+
+  await db.runTransaction(async (tx) => {
+    const [masjid, fund] = await Promise.all([tx.get(masjidRef), tx.get(fundRef)]);
+    if (!masjid.exists) throw new HttpsError('not-found', 'Masjid tiada.');
+    if (!fund.exists || fund.data().masjidId !== masjidId || !fund.data().active) {
+      throw new HttpsError('invalid-argument', 'Dana tidak sah.');
+    }
+    const seq = (masjid.data().voucherSeq || 0) + 1;
+    tx.update(masjidRef, { voucherSeq: seq });
+    tx.set(vRef, {
+      masjidId, fundId, no: `BV-${String(seq).padStart(4, '0')}`,
+      payee: payee.trim(), description: description.trim(), amountSen,
+      attachments: Array.isArray(attachments) ? attachments.slice(0, 10) : [],
+      status: 'menunggu_semakan', makerUid: req.auth.uid, checkerUid: null, approverUid: null,
+      history: [{ at: new Date(), by: req.auth.uid, action: 'disedia' }],
+      createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+    });
+    audit(tx, masjidId, req.auth.uid, 'createVoucher', vRef.id);
+  });
+  return { voucherId: vRef.id };
+});
+
+// Bendahari semak: sahkan baki dana mencukupi
+exports.checkVoucher = onCall(async (req) => {
+  const { voucherId, approve, note } = req.data || {};
+  requireString(voucherId, 'voucherId');
+  const vRef = db.collection('vouchers').doc(voucherId);
+
+  await db.runTransaction(async (tx) => {
+    const v = await tx.get(vRef);
+    if (!v.exists) throw new HttpsError('not-found', 'Baucar tiada.');
+    const d = v.data();
+    requireRole(req.auth, d.masjidId, ['bendahari']);
+    if (d.status !== 'menunggu_semakan') throw new HttpsError('failed-precondition', 'Baucar bukan dalam peringkat semakan.');
+    if (d.makerUid === req.auth.uid) throw new HttpsError('failed-precondition', 'Penyedia baucar tidak boleh menyemak baucar sendiri.');
+
+    if (approve) {
+      const fund = await tx.get(db.collection('funds').doc(d.fundId));
+      if ((fund.data().balanceSen || 0) < d.amountSen) {
+        throw new HttpsError('failed-precondition', 'Baki dana tidak mencukupi.');
+      }
+    }
+    tx.update(vRef, {
+      status: approve ? 'menunggu_kelulusan' : 'ditolak',
+      checkerUid: req.auth.uid,
+      rejectReason: approve ? null : (note || 'Ditolak semasa semakan'),
+      history: FieldValue.arrayUnion({ at: new Date(), by: req.auth.uid, action: approve ? 'disemak' : 'ditolak', note: note || '' }),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    audit(tx, d.masjidId, req.auth.uid, approve ? 'checkVoucher' : 'rejectVoucher', voucherId);
+  });
+  return { ok: true };
+});
+
+// Pengerusi lulus: tolak baki dana + tulis entri lejar dalam SATU transaksi
+exports.approveVoucher = onCall(async (req) => {
+  const { voucherId, approve, note } = req.data || {};
+  requireString(voucherId, 'voucherId');
+  const vRef = db.collection('vouchers').doc(voucherId);
+
+  await db.runTransaction(async (tx) => {
+    const v = await tx.get(vRef);
+    if (!v.exists) throw new HttpsError('not-found', 'Baucar tiada.');
+    const d = v.data();
+    requireRole(req.auth, d.masjidId, ['pengerusi']);
+    if (d.status !== 'menunggu_kelulusan') throw new HttpsError('failed-precondition', 'Baucar bukan dalam peringkat kelulusan.');
+    if (d.makerUid === req.auth.uid) throw new HttpsError('failed-precondition', 'Penyedia baucar tidak boleh meluluskan baucar sendiri.');
+
+    if (!approve) {
+      tx.update(vRef, {
+        status: 'ditolak', approverUid: req.auth.uid, rejectReason: note || 'Ditolak oleh Pengerusi',
+        history: FieldValue.arrayUnion({ at: new Date(), by: req.auth.uid, action: 'ditolak', note: note || '' }),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      audit(tx, d.masjidId, req.auth.uid, 'rejectVoucher', voucherId);
+      return;
+    }
+
+    const fundRef = db.collection('funds').doc(d.fundId);
+    const fund = await tx.get(fundRef);
+    const balance = fund.data().balanceSen || 0;
+    if (balance < d.amountSen) throw new HttpsError('failed-precondition', 'Baki dana tidak mencukupi.');
+
+    tx.update(fundRef, { balanceSen: balance - d.amountSen });
+    tx.set(db.collection('ledgerEntries').doc(), {
+      masjidId: d.masjidId, fundId: d.fundId, date: FieldValue.serverTimestamp(),
+      direction: 'out', amountSen: d.amountSen, source: 'voucher', refId: voucherId,
+      description: `${d.no} ${d.description}`, reversalOf: null,
+      createdBy: req.auth.uid, createdAt: FieldValue.serverTimestamp(),
+    });
+    tx.update(vRef, {
+      status: 'lulus_dibayar', approverUid: req.auth.uid,
+      history: FieldValue.arrayUnion({ at: new Date(), by: req.auth.uid, action: 'diluluskan', note: note || '' }),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    audit(tx, d.masjidId, req.auth.uid, 'approveVoucher', voucherId);
+  });
+  return { ok: true };
+});
+
+// ---------- Kutipan (duit masuk) ----------
+
+exports.recordCollection = onCall(async (req) => {
+  const { masjidId, fundId, kind, amountSen, slipNo, witnesses, description } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireRole(req.auth, masjidId, ['penolong_bendahari', 'bendahari']);
+  requireString(fundId, 'Dana');
+  requireSen(amountSen);
+  if (!['peti', 'qr', 'bank', 'tunai'].includes(kind)) throw new HttpsError('invalid-argument', 'Jenis kutipan tidak sah.');
+
+  const fundRef = db.collection('funds').doc(fundId);
+  const cRef = db.collection('collections').doc();
+
+  await db.runTransaction(async (tx) => {
+    const fund = await tx.get(fundRef);
+    if (!fund.exists || fund.data().masjidId !== masjidId) throw new HttpsError('invalid-argument', 'Dana tidak sah.');
+    tx.set(cRef, {
+      masjidId, fundId, kind, amountSen, slipNo: slipNo || null,
+      witnesses: Array.isArray(witnesses) ? witnesses : [],
+      date: FieldValue.serverTimestamp(), createdBy: req.auth.uid, createdAt: FieldValue.serverTimestamp(),
+    });
+    tx.update(fundRef, { balanceSen: (fund.data().balanceSen || 0) + amountSen });
+    tx.set(db.collection('ledgerEntries').doc(), {
+      masjidId, fundId, date: FieldValue.serverTimestamp(), direction: 'in', amountSen,
+      source: 'collection', refId: cRef.id, description: description || `Kutipan ${kind}`,
+      reversalOf: null, createdBy: req.auth.uid, createdAt: FieldValue.serverTimestamp(),
+    });
+    audit(tx, masjidId, req.auth.uid, 'recordCollection', cRef.id);
+  });
+  return { collectionId: cRef.id };
+});
+
+// ---------- Hantar laporan kepada Majlis Agama ----------
+
+exports.submitReport = onCall(async (req) => {
+  const { masjidId, period, type } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireRole(req.auth, masjidId, ['setiausaha', 'bendahari']);
+  requireString(period, 'Tempoh');
+  if (!['bulanan', 'tahunan'].includes(type)) throw new HttpsError('invalid-argument', 'Jenis laporan tidak sah.');
+
+  const reportRef = db.collection('reports').doc(`${masjidId}_${type}_${period}`);
+  const masjidRef = db.collection('masjids').doc(masjidId);
+  const funds = await db.collection('funds').where('masjidId', '==', masjidId).get();
+
+  await db.runTransaction(async (tx) => {
+    const [existing, masjid] = await Promise.all([tx.get(reportRef), tx.get(masjidRef)]);
+    if (existing.exists && existing.data().status === 'dihantar') {
+      throw new HttpsError('already-exists', 'Laporan tempoh ini sudah dihantar dan dikunci.');
+    }
+    const snapshot = {};
+    funds.forEach((f) => { snapshot[f.id] = { name: f.data().name, balanceSen: f.data().balanceSen || 0 }; });
+    tx.set(reportRef, {
+      masjidId, councilId: masjid.data().councilId, period, type, status: 'dihantar', snapshot,
+      submittedBy: req.auth.uid, submittedAt: FieldValue.serverTimestamp(),
+    });
+    audit(tx, masjidId, req.auth.uid, 'submitReport', reportRef.id);
+  });
+  return { reportId: reportRef.id };
+});

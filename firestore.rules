@@ -1,0 +1,106 @@
+rules_version = '2';
+
+// OurMasjid — security rules (Fasa pilot)
+// Prinsip: pelayar hanya MEMBACA. Semua tulisan melalui Cloud Functions (Admin SDK melangkau rules).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
+
+    // Peranan pengguna di masjid ini, atau null
+    function roleAt(masjidId) {
+      return signedIn() && request.auth.token.m is map && masjidId in request.auth.token.m
+        ? request.auth.token.m[masjidId] : null;
+    }
+    function isAjk(masjidId) {
+      return roleAt(masjidId) in ['setiausaha', 'pengerusi', 'bendahari', 'penolong_bendahari', 'pemeriksa'];
+    }
+    function isMember(masjidId) { return roleAt(masjidId) != null; }
+
+    // Pegawai Majlis Agama bagi masjid ini
+    function isCouncilOf(masjidId) {
+      return signedIn() && request.auth.token.c is string
+        && get(/databases/$(database)/documents/masjids/$(masjidId)).data.councilId == request.auth.token.c;
+    }
+
+    // Baca dokumen kewangan: AJK masjid itu, Majlis Agamanya, atau admin
+    function canReadFinance(masjidId) {
+      return isAjk(masjidId) || isCouncilOf(masjidId) || isAdmin();
+    }
+
+    match /councils/{councilId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /masjids/{masjidId} {
+      allow read: if isMember(masjidId) || isCouncilOf(masjidId) || isAdmin();
+      allow write: if false;
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      // Pengguna boleh ubah nama dan telefon sendiri sahaja
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone']);
+      allow create, delete: if false;
+    }
+
+    match /memberships/{id} {
+      allow read: if signedIn() && (
+        resource.data.uid == request.auth.uid ||
+        roleAt(resource.data.masjidId) in ['setiausaha', 'pengerusi'] ||
+        isAdmin());
+      allow write: if false;
+    }
+
+    match /funds/{fundId} {
+      allow read: if canReadFinance(resource.data.masjidId)
+        || (isMember(resource.data.masjidId) && resource.data.public == true);
+      allow write: if false;
+    }
+
+    match /ledgerEntries/{id} {
+      allow read: if canReadFinance(resource.data.masjidId);
+      allow write: if false;
+    }
+
+    match /vouchers/{id} {
+      allow read: if canReadFinance(resource.data.masjidId);
+      allow write: if false;
+    }
+
+    match /collections/{id} {
+      allow read: if canReadFinance(resource.data.masjidId);
+      allow write: if false;
+    }
+
+    match /bankLines/{id} {
+      allow read: if isAjk(resource.data.masjidId) || isAdmin();
+      allow write: if false;
+    }
+
+    match /reports/{id} {
+      allow read: if isAjk(resource.data.masjidId) || isAdmin()
+        || (signedIn() && resource.data.status == 'dihantar' && resource.data.councilId == request.auth.token.c);
+      allow write: if false;
+    }
+
+    match /stateRules/{state} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /auditLog/{id} {
+      allow read: if roleAt(resource.data.masjidId) in ['setiausaha', 'pemeriksa'] || isAdmin();
+      allow write: if false;
+    }
+
+    // Selain di atas: ditolak
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

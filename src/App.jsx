@@ -1,0 +1,47 @@
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { useAuth } from './lib/auth.jsx';
+import { firebaseReady } from './lib/firebase.js';
+import Layout from './components/Layout.jsx';
+import Login from './pages/Login.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+import Baucar from './pages/Baucar.jsx';
+import Placeholder from './pages/Placeholder.jsx';
+
+export default function App() {
+  const { loading, user, role } = useAuth();
+
+  if (!firebaseReady) {
+    return (
+      <div className="max-w-xl mx-auto p-10">
+        <h1 className="text-2xl font-extrabold">Firebase belum disambung</h1>
+        <p className="mt-3 text-kelabu">Salin <code>.env.example</code> ke <code>.env.local</code> dan isi konfigurasi projek Firebase, kemudian jalankan semula <code>npm run dev</code>.</p>
+      </div>
+    );
+  }
+  if (loading) return <div className="p-10 text-kelabu">Memuatkan…</div>;
+  if (!user) return <Login />;
+  if (!role) {
+    return (
+      <div className="max-w-xl mx-auto p-10">
+        <h1 className="text-2xl font-extrabold">Akaun belum ada peranan</h1>
+        <p className="mt-3 text-kelabu">Minta Setiausaha masjid menjemput akaun anda, kemudian log masuk semula.</p>
+      </div>
+    );
+  }
+
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<Dashboard />} />
+        <Route path="baucar" element={<Baucar />} />
+        <Route path="dana" element={<Placeholder title="Dana" />} />
+        <Route path="buku-tunai" element={<Placeholder title="Buku tunai" />} />
+        <Route path="kutipan" element={<Placeholder title="Kutipan" />} />
+        <Route path="penyesuaian" element={<Placeholder title="Penyesuaian bank" />} />
+        <Route path="laporan" element={<Placeholder title="Laporan" />} />
+        <Route path="ajk" element={<Placeholder title="Pengurusan AJK" />} />
+        <Route path="*" element={<Navigate to="/" />} />
+      </Route>
+    </Routes>
+  );
+}
