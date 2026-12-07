@@ -102,6 +102,44 @@ exports.inviteAjk = onCall(async (req) => {
   return { uid: user.uid, setPasswordLink: link };
 });
 
+// Setiausaha kemas kini nama, nama jawatan atau peranan akaun AJK.
+// Peranan Setiausaha sendiri tidak boleh ditukar di sini.
+exports.updateAjk = onCall(async (req) => {
+  const { masjidId, uid, name, jawatan, role } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireString(uid, 'uid');
+  requireRole(req.auth, masjidId, ['setiausaha']);
+  const cleanName = requireString(name, 'Nama');
+
+  const memRef = db.collection('memberships').doc(`${masjidId}_${uid}`);
+  let newRole = null;
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(memRef);
+    if (!snap.exists) throw new HttpsError('not-found', 'Akaun tiada.');
+    const cur = snap.data();
+    newRole = cur.role;
+    if (role && role !== cur.role) {
+      if (cur.role === 'setiausaha' || role === 'setiausaha') {
+        throw new HttpsError('failed-precondition', 'Peranan Setiausaha hanya boleh ditukar oleh pentadbir platform.');
+      }
+      if (!ROLES.includes(role) || role === 'ak') throw new HttpsError('invalid-argument', 'Peranan AJK tidak sah.');
+      newRole = role;
+    }
+    tx.update(memRef, {
+      name: cleanName,
+      jawatan: (jawatan && String(jawatan).trim()) || cur.jawatan,
+      role: newRole,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    tx.set(db.collection('users').doc(uid), { name: cleanName }, { merge: true });
+    audit(tx, masjidId, req.auth.uid, 'updateAjk', memRef.id);
+    // Akaun tidak aktif kekal tanpa akses walaupun perananya ditukar
+    if (cur.status === 'tidak_aktif') newRole = null;
+  });
+  if (newRole) await setMasjidClaim(uid, masjidId, newRole);
+  return { ok: true };
+});
+
 // Setiausaha nyahaktif akaun AJK
 exports.deactivateAjk = onCall(async (req) => {
   const { masjidId, uid } = req.data || {};

@@ -23,6 +23,7 @@ export default function PengurusanAjk() {
   const [members, setMembers] = useState([]);
   const [msg, setMsg] = useState('');
   const [invite, setInvite] = useState(null); // { name, link } selepas jemputan berjaya
+  const [editing, setEditing] = useState(null); // ahli yang sedang diedit
 
   useEffect(() => {
     const q = query(collection(db, 'memberships'), where('masjidId', '==', masjidId));
@@ -46,6 +47,16 @@ export default function PengurusanAjk() {
       setInvite({ name: form.name, email: form.email, link: res.setPasswordLink });
       return true;
     } catch (e) { setMsg(e.message || 'Jemputan gagal.'); return false; }
+  }
+
+  async function saveEdit(form) {
+    setMsg('');
+    try {
+      await call('updateAjk', { masjidId, uid: editing.uid, ...form });
+      setMsg(`Akaun ${form.name} dikemas kini.`);
+      setEditing(null);
+      return true;
+    } catch (e) { setMsg(e.message || 'Kemas kini gagal.'); return false; }
   }
 
   async function deactivate(m) {
@@ -77,7 +88,8 @@ export default function PengurusanAjk() {
                     <td className="p-3">{m.jawatan}</td>
                     <td className="p-3">{ROLE_LABEL[m.role]}</td>
                     <td className="p-3"><span className={`text-xs font-bold rounded px-2 py-1 ${style}`}>{label}</span></td>
-                    <td className="p-3 text-right">
+                    <td className="p-3 text-right whitespace-nowrap">
+                      <button onClick={() => { setEditing(m); setInvite(null); }} className="text-hijau font-bold min-h-10 px-2">Edit</button>
                       {m.uid !== user.uid && m.role !== 'setiausaha' && m.status !== 'tidak_aktif' && (
                         <button onClick={() => deactivate(m)} className="text-[#9A3412] font-bold min-h-10 px-2">Nyahaktif</button>
                       )}
@@ -89,7 +101,9 @@ export default function PengurusanAjk() {
             </tbody>
           </table>
         </div>
-        <InviteForm onSubmit={sendInvite} />
+        {editing
+          ? <EditForm key={editing.id} member={editing} onSubmit={saveEdit} onCancel={() => setEditing(null)} />
+          : <InviteForm onSubmit={sendInvite} />}
       </div>
     </div>
   );
@@ -128,6 +142,46 @@ function InviteForm({ onSubmit }) {
       <button disabled={busy} className="min-h-12 rounded-xl bg-hijau text-white font-extrabold disabled:opacity-60">
         {busy ? 'Sedang mencipta…' : 'Cipta akaun'}
       </button>
+    </form>
+  );
+}
+
+function EditForm({ member, onSubmit, onCancel }) {
+  const [form, setForm] = useState({ name: member.name || '', jawatan: member.jawatan || '', role: member.role });
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const isSetiausaha = member.role === 'setiausaha';
+  const chosen = ROLE_OPTIONS.find((r) => r.role === form.role);
+
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true);
+    await onSubmit({ ...form, jawatan: form.jawatan.trim() || ROLE_LABEL[form.role] });
+    setBusy(false);
+  }
+
+  const input = 'mt-1 w-full min-h-11 border border-[#CFC8B6] rounded-lg px-3 bg-white';
+  return (
+    <form onSubmit={submit} className="bg-white border-2 border-hijau rounded-2xl p-5 grid gap-3" style={{ flex: '1 1 300px' }}>
+      <h2 className="text-lg font-extrabold">Kemas kini akaun</h2>
+      <div className="text-sm text-kelabu break-all">{member.email}</div>
+      <label className="text-sm font-bold">Nama<input required value={form.name} onChange={set('name')} className={input} /></label>
+      <label className="text-sm font-bold">Peranan dalam sistem
+        {isSetiausaha
+          ? <div className={`${input} flex items-center bg-[#EFEADD]`}>Setiausaha (tidak boleh ditukar)</div>
+          : <select value={form.role} onChange={set('role')} className={input}>
+              {ROLE_OPTIONS.map((r) => <option key={r.role} value={r.role}>{ROLE_LABEL[r.role]}</option>)}
+            </select>}
+      </label>
+      {chosen && <div className="bg-hijau-muda text-[#0B4A3A] rounded-lg p-3 text-sm">{chosen.note}</div>}
+      <label className="text-sm font-bold">Nama jawatan
+        <input value={form.jawatan} onChange={set('jawatan')} placeholder={ROLE_LABEL[form.role]} className={input} />
+      </label>
+      {member.status === 'tidak_aktif' && <p className="text-sm text-kelabu">Akaun ini tidak aktif. Perubahan disimpan tetapi akaun kekal tanpa akses.</p>}
+      <div className="flex gap-2">
+        <button disabled={busy} className="flex-1 min-h-12 rounded-xl bg-hijau text-white font-extrabold disabled:opacity-60">{busy ? 'Menyimpan…' : 'Simpan'}</button>
+        <button type="button" onClick={onCancel} className="min-h-12 px-4 rounded-xl border border-[#CFC8B6] font-bold">Batal</button>
+      </div>
     </form>
   );
 }

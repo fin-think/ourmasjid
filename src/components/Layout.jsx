@@ -1,4 +1,7 @@
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../lib/firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import { ROLE_LABEL } from '../lib/format.js';
 
@@ -17,6 +20,9 @@ const MENU = [
 export default function Layout() {
   const { user, role, roles, masjidId, pickMasjid, logout } = useAuth();
   const items = MENU.filter((m) => !m.roles || m.roles.includes(role));
+  const [masjidName, setMasjidName] = useState('');
+
+  useEffect(() => onSnapshot(doc(db, 'masjids', masjidId), (s) => setMasjidName(s.data()?.name || ''), () => setMasjidName('')), [masjidId]);
 
   return (
     <div className="min-h-screen flex flex-wrap">
@@ -28,7 +34,7 @@ export default function Layout() {
               className="mt-1 w-full rounded bg-white/15 text-sm p-1">
               {Object.keys(roles).map((id) => <option key={id} value={id} className="text-teks">{id}</option>)}
             </select>
-          ) : <div className="text-xs text-white/70 mt-1">{masjidId}</div>}
+          ) : <div className="text-sm text-white/80 mt-1">{masjidName}</div>}
         </div>
         {items.map((m) => (
           <NavLink key={m.to} to={m.to} end
