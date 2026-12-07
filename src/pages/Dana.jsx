@@ -15,7 +15,8 @@ export const FUND_TYPES = [
   { type: 'lain', label: 'Lain-lain', restricted: false },
 ];
 const TYPE_LABEL = Object.fromEntries(FUND_TYPES.map((t) => [t.type, t.label]));
-const ADMIN_ROLES = ['setiausaha', 'bendahari'];
+const CREATE_ROLES = ['setiausaha']; // cipta dana
+const MANAGE_ROLES = ['bendahari']; // edit dana dan baki awal
 const todayMyt = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 
 function Badge({ children, tone = 'emas' }) {
@@ -28,7 +29,8 @@ export default function Dana() {
   const [funds, setFunds] = useState([]);
   const [msg, setMsg] = useState('');
   const [panel, setPanel] = useState({ mode: 'create' }); // create | edit | opening
-  const isAdmin = ADMIN_ROLES.includes(role);
+  const canCreate = CREATE_ROLES.includes(role);
+  const canManage = MANAGE_ROLES.includes(role);
 
   useEffect(() => {
     const q = query(collection(db, 'funds'), where('masjidId', '==', masjidId), orderBy('name'));
@@ -54,7 +56,7 @@ export default function Dana() {
           <div className="bg-white border border-garis rounded-2xl overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-left text-kelabu">
-                <tr><th className="p-3">Dana</th><th className="p-3">Jenis</th><th className="p-3 text-right">Baki</th>{isAdmin && <th className="p-3">Tindakan</th>}</tr>
+                <tr><th className="p-3">Dana</th><th className="p-3">Jenis</th><th className="p-3 text-right">Baki</th>{canManage && <th className="p-3">Tindakan</th>}</tr>
               </thead>
               <tbody>
                 {funds.map((f) => (
@@ -71,7 +73,7 @@ export default function Dana() {
                     </td>
                     <td className="p-3">{TYPE_LABEL[f.type] || f.type}</td>
                     <td className="p-3 text-right font-bold whitespace-nowrap">{rm(f.balanceSen)}</td>
-                    {isAdmin && (
+                    {canManage && (
                       <td className="p-3 whitespace-nowrap">
                         <button onClick={() => setPanel({ mode: 'edit', fund: f })} className="text-hijau font-bold min-h-10 px-2">Edit</button>
                         {!f.openingSet && f.active && (
@@ -84,7 +86,7 @@ export default function Dana() {
                 <tr className="border-t-2 border-teks font-extrabold">
                   <td className="p-3" colSpan="2">Jumlah dana aktif</td>
                   <td className="p-3 text-right whitespace-nowrap">{rm(total)}</td>
-                  {isAdmin && <td></td>}
+                  {canManage && <td></td>}
                 </tr>
               </tbody>
             </table>
@@ -92,14 +94,19 @@ export default function Dana() {
           <p className="text-sm text-kelabu mt-3">Pindahan antara dana (dengan kelulusan Pengerusi) belum tersedia.</p>
         </div>
 
-        {isAdmin && panel.mode === 'create' && (
+        {canCreate && (
           <CreateForm onSubmit={(d) => run('createFund', { masjidId, ...d }, `Dana ${d.name} dicipta.`)} />
         )}
-        {isAdmin && panel.mode === 'edit' && (
+        {canManage && panel.mode === 'create' && (
+          <p className="p-4 rounded-2xl border border-dashed border-[#CFC8B6] text-sm text-kelabu" style={{ flex: '1 1 300px' }}>
+            Tekan <b>Edit</b> atau <b>Baki awal</b> pada dana dalam senarai. Dana baharu dicipta oleh Setiausaha.
+          </p>
+        )}
+        {canManage && panel.mode === 'edit' && (
           <EditForm key={panel.fund.id} fund={panel.fund} onCancel={() => setPanel({ mode: 'create' })}
             onSubmit={(d) => run('updateFund', { fundId: panel.fund.id, ...d }, `Dana ${d.name} dikemas kini.`)} />
         )}
-        {isAdmin && panel.mode === 'opening' && (
+        {canManage && panel.mode === 'opening' && (
           <OpeningForm key={panel.fund.id} fund={panel.fund} onCancel={() => setPanel({ mode: 'create' })}
             onSubmit={(d) => run('setOpeningBalance', { fundId: panel.fund.id, ...d }, `Baki awal ${panel.fund.name} dimasukkan.`)} />
         )}

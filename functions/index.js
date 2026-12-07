@@ -297,7 +297,9 @@ const FUND_TYPES = {
   khairat: { restricted: true }, kebajikan: { restricted: false }, bantuan: { restricted: true },
   kempen: { restricted: true }, lain: { restricted: false },
 };
-const FUND_ADMINS = ['setiausaha', 'bendahari'];
+// Setiausaha cipta dana; Bendahari urus dana sedia ada dan baki awal
+const FUND_CREATORS = ['setiausaha'];
+const FUND_MANAGERS = ['bendahari'];
 
 // Tarikh 'YYYY-MM-DD' (waktu Malaysia) -> Date tengah hari; kosong = sekarang
 function parseMytDate(date) {
@@ -322,7 +324,7 @@ function lockedReportRefs(masjidId, when) {
 exports.createFund = onCall(async (req) => {
   const { masjidId, name, type, restricted, isPublic, tpri, qrLabel } = req.data || {};
   requireString(masjidId, 'masjidId');
-  requireRole(req.auth, masjidId, FUND_ADMINS);
+  requireRole(req.auth, masjidId, FUND_CREATORS);
   const cleanName = requireString(name, 'Nama dana');
   if (!FUND_TYPES[type]) throw new HttpsError('invalid-argument', 'Jenis dana tidak sah.');
 
@@ -353,7 +355,7 @@ exports.updateFund = onCall(async (req) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new HttpsError('not-found', 'Dana tiada.');
     const f = snap.data();
-    requireRole(req.auth, f.masjidId, FUND_ADMINS);
+    requireRole(req.auth, f.masjidId, FUND_MANAGERS);
     const patch = { updatedAt: FieldValue.serverTimestamp() };
     if (name !== undefined) patch.name = requireString(name, 'Nama dana');
     if (isPublic !== undefined) patch.public = !!isPublic;
@@ -385,7 +387,7 @@ exports.setOpeningBalance = onCall(async (req) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new HttpsError('not-found', 'Dana tiada.');
     const f = snap.data();
-    requireRole(req.auth, f.masjidId, FUND_ADMINS);
+    requireRole(req.auth, f.masjidId, FUND_MANAGERS);
     const [opening, ...locks] = await Promise.all([
       tx.get(db.collection('ledgerEntries').where('fundId', '==', fundId).where('source', '==', 'opening').limit(1)),
       ...lockedReportRefs(f.masjidId, when).map((r) => tx.get(r)),
@@ -483,7 +485,7 @@ function periodRange(type, period) {
 exports.submitReport = onCall(async (req) => {
   const { masjidId, period, type } = req.data || {};
   requireString(masjidId, 'masjidId');
-  requireRole(req.auth, masjidId, ['setiausaha', 'bendahari']);
+  requireRole(req.auth, masjidId, ['setiausaha']);
   requireString(period, 'Tempoh');
   if (!['bulanan', 'tahunan'].includes(type)) throw new HttpsError('invalid-argument', 'Jenis laporan tidak sah.');
   const { start, end } = periodRange(type, period);

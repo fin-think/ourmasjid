@@ -6,7 +6,7 @@ import { useAuth } from '../lib/auth.jsx';
 import { rm } from '../lib/format.js';
 import { buildStatement, fmtDate, periodLabel, periodOptions, periodRange } from '../lib/period.js';
 
-const SEND_ROLES = ['setiausaha', 'bendahari'];
+const SEND_ROLES = ['setiausaha'];
 
 export default function Laporan() {
   const { masjidId, role } = useAuth();

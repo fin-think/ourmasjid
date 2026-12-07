@@ -18,9 +18,9 @@ Token pengguna membawa:
 
 | Peranan (`role`) | Jawatan | Boleh buat |
 | --- | --- | --- |
-| `setiausaha` | Setiausaha | Akaun utama. Cipta/nyahaktif akaun AJK, hantar laporan ke Majlis Agama, baca semua |
+| `setiausaha` | Setiausaha | Akaun utama. Urus akaun AJK, cipta dana, hantar laporan ke Majlis Agama (satu-satunya), baca semua |
 | `pengerusi` | Pengerusi | Approver: lulus atau tolak baucar |
-| `bendahari` | Bendahari | Checker: semak baucar; urus kutipan dan penyesuaian bank |
+| `bendahari` | Bendahari | Checker: semak baucar; edit dana dan baki awal; urus kutipan dan penyesuaian bank |
 | `penolong_bendahari` | Penolong Bendahari | Maker: sedia baucar, rekod kutipan |
 | `pemeriksa` | Pemeriksa Kira-Kira | Baca sahaja |
 | `ak` | Ahli Kariah | Data sendiri + ringkasan awam masjid (Fasa 2) |
