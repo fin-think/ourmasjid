@@ -9,6 +9,7 @@ import Placeholder from './pages/Placeholder.jsx';
 import PengurusanAjk from './pages/PengurusanAjk.jsx';
 import Laporan from './pages/Laporan.jsx';
 import Kutipan from './pages/Kutipan.jsx';
+import Dana from './pages/Dana.jsx';
 
 export default function App() {
   const { loading, user, role } = useAuth();
@@ -37,8 +38,8 @@ export default function App() {
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="baucar" element={<Baucar />} />
-        <Route path="dana" element={<Placeholder title="Dana" />} />
-        <Route path="buku-tunai" element={<Placeholder title="Buku tunai" />} />
+        <Route path="dana" element={<Dana />} />
+        <Route path="buku-tunai" element={<Navigate to="/laporan?view=buku" replace />} />
         <Route path="kutipan" element={<Kutipan />} />
         <Route path="penyesuaian" element={<Placeholder title="Penyesuaian bank" />} />
         <Route path="laporan" element={<Laporan />} />

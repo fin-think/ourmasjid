@@ -290,6 +290,123 @@ exports.approveVoucher = onCall(async (req) => {
 
 // ---------- Kutipan (duit masuk) ----------
 
+// ---------- Dana ----------
+
+const FUND_TYPES = {
+  am: { restricted: false }, pembangunan: { restricted: false }, wakaf: { restricted: true },
+  khairat: { restricted: true }, kebajikan: { restricted: false }, bantuan: { restricted: true },
+  kempen: { restricted: true }, lain: { restricted: false },
+};
+const FUND_ADMINS = ['setiausaha', 'bendahari'];
+
+// Tarikh 'YYYY-MM-DD' (waktu Malaysia) -> Date tengah hari; kosong = sekarang
+function parseMytDate(date) {
+  if (!date) return new Date();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!m) throw new HttpsError('invalid-argument', 'Tarikh tidak sah.');
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12) - MYT_OFFSET_MS);
+  if (d > new Date()) throw new HttpsError('invalid-argument', 'Tarikh tidak boleh pada masa hadapan.');
+  return d;
+}
+
+// Rujukan laporan bulanan dan tahunan bagi tarikh itu (untuk semak tempoh dikunci)
+function lockedReportRefs(masjidId, when) {
+  const myt = new Date(when.getTime() + MYT_OFFSET_MS);
+  const ym = `${myt.getUTCFullYear()}-${String(myt.getUTCMonth() + 1).padStart(2, '0')}`;
+  return [
+    db.collection('reports').doc(`${masjidId}_bulanan_${ym}`),
+    db.collection('reports').doc(`${masjidId}_tahunan_${ym.slice(0, 4)}`),
+  ];
+}
+
+exports.createFund = onCall(async (req) => {
+  const { masjidId, name, type, restricted, isPublic, tpri, qrLabel } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireRole(req.auth, masjidId, FUND_ADMINS);
+  const cleanName = requireString(name, 'Nama dana');
+  if (!FUND_TYPES[type]) throw new HttpsError('invalid-argument', 'Jenis dana tidak sah.');
+
+  const dup = await db.collection('funds').where('masjidId', '==', masjidId).where('name', '==', cleanName).limit(1).get();
+  if (!dup.empty) throw new HttpsError('already-exists', 'Dana dengan nama ini sudah ada.');
+
+  const ref = db.collection('funds').doc();
+  await db.runTransaction(async (tx) => {
+    tx.set(ref, {
+      masjidId, name: cleanName, type,
+      restricted: typeof restricted === 'boolean' ? restricted : FUND_TYPES[type].restricted,
+      public: isPublic !== false, tpri: !!tpri,
+      qrLabel: qrLabel ? String(qrLabel).trim() : null,
+      balanceSen: 0, active: true, createdAt: FieldValue.serverTimestamp(),
+    });
+    audit(tx, masjidId, req.auth.uid, 'createFund', ref.id);
+  });
+  return { fundId: ref.id };
+});
+
+// Ubah butiran dana. Jenis dan status terikat tidak boleh ditukar selepas dicipta.
+exports.updateFund = onCall(async (req) => {
+  const { fundId, name, isPublic, tpri, qrLabel, active } = req.data || {};
+  requireString(fundId, 'fundId');
+  const ref = db.collection('funds').doc(fundId);
+
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'Dana tiada.');
+    const f = snap.data();
+    requireRole(req.auth, f.masjidId, FUND_ADMINS);
+    const patch = { updatedAt: FieldValue.serverTimestamp() };
+    if (name !== undefined) patch.name = requireString(name, 'Nama dana');
+    if (isPublic !== undefined) patch.public = !!isPublic;
+    if (tpri !== undefined) patch.tpri = !!tpri;
+    if (qrLabel !== undefined) patch.qrLabel = qrLabel ? String(qrLabel).trim() : null;
+    if (active !== undefined) {
+      if (!active && (f.balanceSen || 0) !== 0) {
+        throw new HttpsError('failed-precondition', 'Dana yang masih ada baki tidak boleh dinyahaktif.');
+      }
+      patch.active = !!active;
+    }
+    tx.update(ref, patch);
+    audit(tx, f.masjidId, req.auth.uid, 'updateFund', fundId);
+  });
+  return { ok: true };
+});
+
+// Baki awal: duit sedia ada semasa masjid mula guna sistem. Sekali sahaja bagi setiap dana.
+exports.setOpeningBalance = onCall(async (req) => {
+  const { fundId, amountSen, date } = req.data || {};
+  requireString(fundId, 'fundId');
+  if (!Number.isInteger(amountSen) || amountSen < 0) {
+    throw new HttpsError('invalid-argument', 'Baki awal mesti integer sen, 0 atau lebih.');
+  }
+  const when = parseMytDate(date);
+  const ref = db.collection('funds').doc(fundId);
+
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'Dana tiada.');
+    const f = snap.data();
+    requireRole(req.auth, f.masjidId, FUND_ADMINS);
+    const [opening, ...locks] = await Promise.all([
+      tx.get(db.collection('ledgerEntries').where('fundId', '==', fundId).where('source', '==', 'opening').limit(1)),
+      ...lockedReportRefs(f.masjidId, when).map((r) => tx.get(r)),
+    ]);
+    if (!opening.empty || f.openingSet) {
+      throw new HttpsError('already-exists', 'Baki awal dana ini sudah dimasukkan. Gunakan entri pembetulan untuk membetulkannya.');
+    }
+    if (locks.some((l) => l.exists)) {
+      throw new HttpsError('failed-precondition', 'Laporan tempoh tarikh ini sudah dihantar kepada Majlis Agama.');
+    }
+    tx.update(ref, { balanceSen: (f.balanceSen || 0) + amountSen, openingSet: true });
+    tx.set(db.collection('ledgerEntries').doc(), {
+      masjidId: f.masjidId, fundId, date: when, direction: 'in', amountSen,
+      source: 'opening', refId: fundId, description: 'Baki awal', reversalOf: null,
+      createdBy: req.auth.uid, createdAt: FieldValue.serverTimestamp(),
+    });
+    audit(tx, f.masjidId, req.auth.uid, 'setOpeningBalance', fundId);
+  });
+  return { ok: true };
+});
+
 const KIND_LABEL = { peti: 'Buka peti tabung', qr: 'QR DuitNow', bank: 'Pindahan bank', tunai: 'Tunai di kaunter' };
 
 exports.recordCollection = onCall(async (req) => {

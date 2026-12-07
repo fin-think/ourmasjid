@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { collection, doc, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { useSearchParams } from 'react-router-dom';
 import { call, db } from '../lib/firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import { rm } from '../lib/format.js';
@@ -11,13 +12,17 @@ export default function Laporan() {
   const { masjidId, role } = useAuth();
   const [type, setType] = useState('bulanan');
   const [period, setPeriod] = useState(periodOptions('bulanan')[1]); // bulan lepas, yang sudah tamat
-  const [view, setView] = useState('dana'); // dana | buku
+  const [params] = useSearchParams();
+  const [view, setView] = useState(params.get('view') === 'buku' ? 'buku' : 'dana'); // dana | buku
   const [masjid, setMasjid] = useState(null);
   const [funds, setFunds] = useState([]);
   const [entries, setEntries] = useState([]);
   const [report, setReport] = useState(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // Menu "Buku tunai" membuka halaman ini dengan ?view=buku
+  useEffect(() => { if (params.get('view') === 'buku') setView('buku'); }, [params]);
 
   const { start, end } = useMemo(() => periodRange(type, period), [type, period]);
   const ended = end <= new Date();

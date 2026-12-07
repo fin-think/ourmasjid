@@ -69,7 +69,8 @@ name, email, phone, createdAt. Profil sahaja; peranan di `memberships`.
 | balanceSen | int | dikemas kini oleh Functions sahaja |
 | qrLabel | string? | label QR DuitNow tabung ini |
 | public | bool | dipapar kepada Ahli Kariah |
-| active | bool | |
+| active | bool | hanya boleh dinyahaktif bila baki 0 |
+| openingSet | bool | baki awal sudah dimasukkan (sekali sahaja) |
 
 ### `ledgerEntries/{entryId}` — tidak boleh diubah
 | Medan | Jenis | Nota |
