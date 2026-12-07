@@ -47,14 +47,14 @@ export default function Dana() {
 
   return (
     <div className="max-w-6xl">
-      <h1 className="text-3xl font-extrabold">Dana</h1>
+      <h1 className="text-2xl md:text-3xl font-extrabold">Dana</h1>
       <p className="text-kelabu mt-1">Setiap ringgit masjid berada dalam satu dana. Dana terikat hanya boleh dibelanjakan untuk tujuannya.</p>
       {msg && <p className="mt-3 p-3 rounded-xl bg-white border border-garis">{msg}</p>}
 
       <div className="flex flex-wrap gap-5 mt-5 items-start">
         <div style={{ flex: '999 1 520px' }} className="min-w-0">
           <div className="bg-white border border-garis rounded-2xl overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="jadual w-full text-sm">
               <thead className="text-left text-kelabu">
                 <tr><th className="p-3">Dana</th><th className="p-3">Jenis</th><th className="p-3 text-right">Baki</th>{canManage && <th className="p-3">Tindakan</th>}</tr>
               </thead>
@@ -71,10 +71,10 @@ export default function Dana() {
                       </div>
                       {f.qrLabel && <div className="text-kelabu mt-1">QR: {f.qrLabel}</div>}
                     </td>
-                    <td className="p-3">{TYPE_LABEL[f.type] || f.type}</td>
-                    <td className="p-3 text-right font-bold whitespace-nowrap">{rm(f.balanceSen)}</td>
+                    <td className="p-3" data-label="Jenis">{TYPE_LABEL[f.type] || f.type}</td>
+                    <td className="p-3 text-right font-bold whitespace-nowrap" data-label="Baki">{rm(f.balanceSen)}</td>
                     {canManage && (
-                      <td className="p-3 whitespace-nowrap">
+                      <td className="p-3 whitespace-nowrap max-md:-ml-2">
                         <button onClick={() => setPanel({ mode: 'edit', fund: f })} className="text-hijau font-bold min-h-10 px-2">Edit</button>
                         {!f.openingSet && f.active && (
                           <button onClick={() => setPanel({ mode: 'opening', fund: f })} className="text-[#8A5A10] font-bold min-h-10 px-2">Baki awal</button>
@@ -85,7 +85,7 @@ export default function Dana() {
                 ))}
                 <tr className="border-t-2 border-teks font-extrabold">
                   <td className="p-3" colSpan="2">Jumlah dana aktif</td>
-                  <td className="p-3 text-right whitespace-nowrap">{rm(total)}</td>
+                  <td className="p-3 text-right whitespace-nowrap max-md:text-xl">{rm(total)}</td>
                   {canManage && <td></td>}
                 </tr>
               </tbody>
@@ -116,7 +116,7 @@ export default function Dana() {
 }
 
 const input = 'mt-1 w-full min-h-11 border border-[#CFC8B6] rounded-lg px-3 bg-white';
-const card = 'bg-white border border-garis rounded-2xl p-5 grid gap-3';
+const card = 'bg-white border border-garis rounded-2xl p-4 md:p-5 grid gap-3';
 
 function Check({ checked, onChange, children }) {
   return (

@@ -39,13 +39,13 @@ export default function Baucar() {
 
   return (
     <div className="max-w-6xl">
-      <h1 className="text-3xl font-extrabold">Baucar</h1>
+      <h1 className="text-2xl md:text-3xl font-extrabold">Baucar</h1>
       {msg && <p className="mt-3 p-3 rounded-xl bg-white border border-garis">{msg}</p>}
 
       {canMake && <NewVoucher funds={funds} onSubmit={(d) => run('createVoucher', { masjidId, ...d }, 'Baucar dihantar untuk semakan.')} />}
 
       <div className="bg-white border border-garis rounded-2xl mt-5 overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="jadual w-full text-sm">
           <thead className="text-left text-kelabu">
             <tr><th className="p-3">No.</th><th className="p-3">Butiran</th><th className="p-3">Dana</th><th className="p-3 text-right">Jumlah</th><th className="p-3">Status</th><th className="p-3">Tindakan</th></tr>
           </thead>
@@ -56,10 +56,10 @@ export default function Baucar() {
                 <tr key={v.id} className="border-t border-[#EFEADD]">
                   <td className="p-3 font-bold">{v.no}</td>
                   <td className="p-3">{v.description}<div className="text-kelabu">{v.payee}</div></td>
-                  <td className="p-3">{fundName(v.fundId)}</td>
-                  <td className="p-3 text-right font-bold">{rm(v.amountSen)}</td>
-                  <td className="p-3"><span className={`text-xs font-bold rounded px-2 py-1 ${STATUS_STYLE[v.status]}`}>{STATUS_LABEL[v.status]}</span></td>
-                  <td className="p-3 whitespace-nowrap">
+                  <td className="p-3" data-label="Dana">{fundName(v.fundId)}</td>
+                  <td className="p-3 text-right font-bold" data-label="Jumlah">{rm(v.amountSen)}</td>
+                  <td className="p-3 max-md:!pt-2"><span className={`text-xs font-bold rounded px-2 py-1 ${STATUS_STYLE[v.status]}`}>{STATUS_LABEL[v.status]}</span></td>
+                  <td className="p-3 whitespace-nowrap max-md:!pt-2">
                     {role === 'bendahari' && v.status === 'menunggu_semakan' && !mine && (
                       <Actions onYes={() => run('checkVoucher', { voucherId: v.id, approve: true }, 'Disemak, dihantar kepada Pengerusi.')}
                         onNo={(note) => run('checkVoucher', { voucherId: v.id, approve: false, note }, 'Baucar ditolak.')} yes="Sahkan" />
@@ -104,7 +104,7 @@ function NewVoucher({ funds, onSubmit }) {
 
   const input = 'w-full min-h-11 border border-[#CFC8B6] rounded-lg px-3';
   return (
-    <form onSubmit={submit} className="bg-white border border-garis rounded-2xl p-5 mt-5 grid gap-3 sm:grid-cols-2">
+    <form onSubmit={submit} className="bg-white border border-garis rounded-2xl p-4 md:p-5 mt-5 grid gap-3 sm:grid-cols-2">
       <h2 className="sm:col-span-2 text-lg font-extrabold">Baucar baharu</h2>
       <label className="text-sm font-bold">Dana
         <select required value={form.fundId} onChange={set('fundId')} className={`${input} mt-1 bg-white`}>

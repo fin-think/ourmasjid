@@ -82,13 +82,13 @@ export default function Laporan() {
     URL.revokeObjectURL(url);
   }
 
-  const btn = 'min-h-11 px-4 rounded-lg bg-white border border-[#CFC8B6] font-bold';
+  const btn = 'min-h-11 px-3 md:px-4 rounded-lg bg-white border border-[#CFC8B6] font-bold text-sm md:text-base';
   return (
     <div className="max-w-6xl">
       <div className="print:hidden">
         <div className="flex flex-wrap justify-between items-start gap-3">
           <div>
-            <h1 className="text-3xl font-extrabold">Laporan</h1>
+            <h1 className="text-2xl md:text-3xl font-extrabold">Laporan</h1>
             {report
               ? <span className="inline-block mt-2 text-sm font-bold rounded px-3 py-1 bg-hijau-muda text-[#0B4A3A]">Dihantar kepada Majlis Agama pada {fmtDate(report.submittedAt?.toDate())}</span>
               : <span className="inline-block mt-2 text-sm font-bold rounded px-3 py-1 bg-[#FFF4DC] text-[#8A5A10]">Belum dihantar kepada Majlis Agama</span>}
@@ -119,14 +119,14 @@ export default function Laporan() {
       </div>
 
       {/* Kertas laporan: ini yang dicetak */}
-      <div className="mt-5 bg-white border border-garis rounded-2xl p-8 print:border-0 print:p-0 print:mt-0">
+      <div className="mt-5 bg-white border border-garis rounded-2xl p-4 md:p-8 print:border-0 print:p-0 print:mt-0 overflow-x-auto">
         <div className="text-center">
-          <div className="text-lg font-extrabold uppercase">{masjid?.name || ''}</div>
+          <div className="text-base md:text-lg font-extrabold uppercase">{masjid?.name || ''}</div>
           <div className="font-bold">{title} bagi {periodLabel(type, period)}</div>
         </div>
 
         {view === 'dana' ? (
-          <table className="w-full text-sm mt-6">
+          <table className="w-full min-w-[520px] text-xs md:text-sm mt-6 print:min-w-0 print:text-sm">
             <thead><tr className="border-y-2 border-teks text-left">
               <th className="py-2">Dana</th><th className="py-2 text-right">Baki awal</th><th className="py-2 text-right">Terimaan</th><th className="py-2 text-right">Belanja</th><th className="py-2 text-right">Baki akhir</th>
             </tr></thead>
@@ -150,7 +150,7 @@ export default function Laporan() {
             </tbody>
           </table>
         ) : (
-          <table className="w-full text-sm mt-6">
+          <table className="w-full min-w-[520px] text-xs md:text-sm mt-6 print:min-w-0 print:text-sm">
             <thead><tr className="border-y-2 border-teks text-left">
               <th className="py-2">Tarikh</th><th className="py-2">Dana</th><th className="py-2">Butiran</th><th className="py-2 text-right">Masuk</th><th className="py-2 text-right">Keluar</th>
             </tr></thead>

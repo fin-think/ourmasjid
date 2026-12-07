@@ -56,36 +56,36 @@ export default function Kutipan() {
 
   return (
     <div className="max-w-6xl">
-      <h1 className="text-3xl font-extrabold">Kutipan</h1>
+      <h1 className="text-2xl md:text-3xl font-extrabold">Kutipan</h1>
       <p className="text-kelabu mt-1">Duit masuk ke dana masjid. Setiap kutipan terus menambah baki dana dan direkod dalam buku tunai.</p>
       {msg && <p className="mt-3 p-3 rounded-xl bg-white border border-garis">{msg}</p>}
 
       <div className="flex flex-wrap gap-5 mt-5 items-start">
         <div style={{ flex: '999 1 520px' }} className="min-w-0">
-          <div className="bg-white border border-garis rounded-2xl p-5">
+          <div className="bg-white border border-garis rounded-2xl p-4 md:p-5">
             <div className="text-sm text-kelabu">Jumlah kutipan bulan ini</div>
-            <div className="text-3xl font-extrabold text-hijau mt-1">{rm(monthTotal)}</div>
+            <div className="text-2xl md:text-3xl font-extrabold text-hijau mt-1">{rm(monthTotal)}</div>
           </div>
           <div className="bg-white border border-garis rounded-2xl mt-4 overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="jadual w-full text-sm">
               <thead className="text-left text-kelabu">
                 <tr><th className="p-3">Tarikh</th><th className="p-3">Jenis</th><th className="p-3">Dana</th><th className="p-3">Rujukan</th><th className="p-3 text-right">Jumlah</th></tr>
               </thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id} className="border-t border-[#EFEADD] align-top">
-                    <td className="p-3 whitespace-nowrap">{fmtDate(r.date)}</td>
+                    <td className="p-3 whitespace-nowrap max-md:text-kelabu">{fmtDate(r.date)}</td>
                     <td className="p-3">
                       {KIND_LABEL[r.kind]}
                       {r.description && <div className="text-kelabu">{r.description}</div>}
                       {r.witnessNames?.length > 0 && <div className="text-kelabu">Saksi: {r.witnessNames.join(', ')}</div>}
                     </td>
-                    <td className="p-3">{fundName(r.fundId)}</td>
+                    <td className="p-3" data-label="Dana">{fundName(r.fundId)}</td>
                     <td className="p-3 text-kelabu">
                       {r.receiptNo && <div>Resit {r.receiptNo}</div>}
                       {r.slipNo && <div>Slip {r.slipNo}</div>}
                     </td>
-                    <td className="p-3 text-right font-bold">{rm(r.amountSen)}</td>
+                    <td className="p-3 text-right font-bold" data-label="Jumlah">{rm(r.amountSen)}</td>
                   </tr>
                 ))}
                 {rows.length === 0 && <tr><td colSpan="5" className="p-6 text-kelabu">Belum ada kutipan.</td></tr>}
@@ -123,7 +123,7 @@ function CollectionForm({ funds, onSubmit }) {
 
   const input = 'mt-1 w-full min-h-11 border border-[#CFC8B6] rounded-lg px-3 bg-white';
   return (
-    <form onSubmit={submit} className="bg-white border border-garis rounded-2xl p-5 grid gap-3" style={{ flex: '1 1 320px' }}>
+    <form onSubmit={submit} className="bg-white border border-garis rounded-2xl p-4 md:p-5 grid gap-3" style={{ flex: '1 1 320px' }}>
       <h2 className="text-lg font-extrabold">Rekod kutipan</h2>
       <div className="grid grid-cols-2 gap-2">
         {KINDS.map((k) => (

@@ -17,3 +17,21 @@ body { @apply bg-krim text-teks font-sans; }
   @page { size: A4; margin: 18mm; }
   body { background: white; }
 }
+
+/* Skrin kecil (bawah 768px): setiap baris jadual .jadual dipapar sebagai kad.
+   Lajur dilabel melalui data-label. Desktop tidak terjejas. */
+@media (max-width: 767px) {
+  .jadual thead { display: none; }
+  .jadual, .jadual tbody, .jadual tr, .jadual td { display: block; width: 100%; }
+  .jadual tr { padding: 12px 16px; border-top: 1px solid #EFEADD; }
+  .jadual tbody tr:first-child { border-top: 0; }
+  .jadual td { padding: 3px 0 !important; text-align: left !important; white-space: normal !important; }
+  .jadual td:empty { display: none; }
+  .jadual td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--color-kelabu);
+  }
+}

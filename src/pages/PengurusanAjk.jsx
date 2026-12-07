@@ -81,7 +81,7 @@ export default function PengurusanAjk() {
 
   return (
     <div className="max-w-6xl">
-      <h1 className="text-3xl font-extrabold">Pengurusan AJK</h1>
+      <h1 className="text-2xl md:text-3xl font-extrabold">Pengurusan AJK</h1>
       <p className="text-kelabu mt-1">Hanya Setiausaha boleh mencipta, mengubah atau menyahaktifkan akaun AJK.</p>
       {msg && <p className="mt-3 p-3 rounded-xl bg-white border border-garis">{msg}</p>}
       {invite
@@ -90,7 +90,7 @@ export default function PengurusanAjk() {
 
       <div className="flex flex-wrap gap-5 mt-5 items-start">
         <div className="bg-white border border-garis rounded-2xl overflow-x-auto" style={{ flex: '999 1 520px' }}>
-          <table className="w-full text-sm">
+          <table className="jadual w-full text-sm">
             <thead className="text-left text-kelabu">
               <tr><th className="p-3">Nama</th><th className="p-3">Jawatan</th><th className="p-3">Status</th><th className="p-3">Tindakan</th></tr>
             </thead>
@@ -106,9 +106,9 @@ export default function PengurusanAjk() {
                             className={`font-bold underline decoration-dotted underline-offset-4 text-left ${invite?.email === m.email ? 'text-hijau' : ''}`}>{m.name || '-'}</button>}
                       <div className="text-kelabu">{m.email}</div>
                     </td>
-                    <td className="p-3">{m.jawatan}{m.jawatan !== ROLE_LABEL[m.role] && <div className="text-kelabu">{ROLE_LABEL[m.role]}</div>}</td>
-                    <td className="p-3"><span className={`text-xs font-bold rounded px-2 py-1 ${style}`}>{label}</span></td>
-                    <td className="p-3 whitespace-nowrap">
+                    <td className="p-3" data-label="Jawatan">{m.jawatan}{m.jawatan !== ROLE_LABEL[m.role] && <div className="text-kelabu">{ROLE_LABEL[m.role]}</div>}</td>
+                    <td className="p-3 max-md:!pt-2"><span className={`text-xs font-bold rounded px-2 py-1 ${style}`}>{label}</span></td>
+                    <td className="p-3 whitespace-nowrap max-md:-ml-2">
                       <button onClick={() => setEditing(m)} className="text-hijau font-bold min-h-10 px-2">Edit</button>
                       {m.uid !== user.uid && m.role !== 'setiausaha' && m.status !== 'tidak_aktif' && (
                         <button onClick={() => deactivate(m)} className="text-[#9A3412] font-bold min-h-10 px-2">Nyahaktif</button>
@@ -146,7 +146,7 @@ function InviteForm({ onSubmit }) {
 
   const input = 'mt-1 w-full min-h-11 border border-[#CFC8B6] rounded-lg px-3 bg-white';
   return (
-    <form onSubmit={submit} className="bg-white border border-garis rounded-2xl p-5 grid gap-3" style={{ flex: '1 1 300px' }}>
+    <form onSubmit={submit} className="bg-white border border-garis rounded-2xl p-4 md:p-5 grid gap-3" style={{ flex: '1 1 300px' }}>
       <h2 className="text-lg font-extrabold">Cipta akaun AJK</h2>
       <label className="text-sm font-bold">Nama<input required value={form.name} onChange={set('name')} className={input} /></label>
       <label className="text-sm font-bold">Emel<input required type="email" value={form.email} onChange={set('email')} className={input} /></label>
@@ -182,7 +182,7 @@ function EditForm({ member, onSubmit, onCancel }) {
 
   const input = 'mt-1 w-full min-h-11 border border-[#CFC8B6] rounded-lg px-3 bg-white';
   return (
-    <form onSubmit={submit} className="bg-white border-2 border-hijau rounded-2xl p-5 grid gap-3" style={{ flex: '1 1 300px' }}>
+    <form onSubmit={submit} className="bg-white border-2 border-hijau rounded-2xl p-4 md:p-5 grid gap-3" style={{ flex: '1 1 300px' }}>
       <h2 className="text-lg font-extrabold">Kemas kini akaun</h2>
       <div className="text-sm text-kelabu break-all">{member.email}</div>
       <label className="text-sm font-bold">Nama<input required value={form.name} onChange={set('name')} className={input} /></label>
@@ -217,7 +217,7 @@ function InviteResult({ invite }) {
   }
 
   return (
-    <div className="mt-4 p-5 rounded-2xl border border-[#EBD39A] bg-[#FFF4DC]">
+    <div className="mt-4 p-4 md:p-5 rounded-2xl border border-[#EBD39A] bg-[#FFF4DC]">
       <div className="font-extrabold">Pautan untuk {invite.name}</div>
       <div className="text-sm text-kelabu break-all">{invite.email}</div>
       <p className="text-sm mt-1">Hantar kepada mereka untuk menetapkan kata laluan. Pautan luput dalam masa lebih kurang sejam; klik nama sekali lagi untuk pautan baharu. Jangan kongsi di kumpulan awam.</p>
