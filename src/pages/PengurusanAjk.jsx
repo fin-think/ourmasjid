@@ -49,6 +49,19 @@ export default function PengurusanAjk() {
     } catch (e) { setMsg(e.message || 'Jemputan gagal.'); return false; }
   }
 
+  // Klik nama: jana pautan baharu untuk akaun itu dan papar dalam kad
+  async function showLink(m) {
+    setMsg('');
+    setInvite({ name: m.name || m.email, email: m.email, link: null });
+    try {
+      const res = await call('ajkLink', { masjidId, uid: m.uid });
+      setInvite({ name: m.name || m.email, email: m.email, link: res.setPasswordLink });
+    } catch (e) {
+      setInvite(null);
+      setMsg(e.message || 'Gagal mendapatkan pautan.');
+    }
+  }
+
   async function saveEdit(form) {
     setMsg('');
     try {
@@ -71,7 +84,9 @@ export default function PengurusanAjk() {
       <h1 className="text-3xl font-extrabold">Pengurusan AJK</h1>
       <p className="text-kelabu mt-1">Hanya Setiausaha boleh mencipta, mengubah atau menyahaktifkan akaun AJK.</p>
       {msg && <p className="mt-3 p-3 rounded-xl bg-white border border-garis">{msg}</p>}
-      {invite && <InviteResult invite={invite} onClose={() => setInvite(null)} />}
+      {invite
+        ? <InviteResult invite={invite} />
+        : <p className="mt-4 p-4 rounded-2xl border border-dashed border-[#CFC8B6] text-sm text-kelabu">Klik nama AJK dalam senarai untuk mendapatkan pautan tetapkan kata laluan mereka.</p>}
 
       <div className="flex flex-wrap gap-5 mt-5 items-start">
         <div className="bg-white border border-garis rounded-2xl overflow-x-auto" style={{ flex: '999 1 520px' }}>
@@ -84,12 +99,18 @@ export default function PengurusanAjk() {
                 const [label, style] = STATUS[m.status] || STATUS.dijemput;
                 return (
                   <tr key={m.id} className="border-t border-[#EFEADD]">
-                    <td className="p-3"><div className="font-bold">{m.name || '-'}</div><div className="text-kelabu">{m.email}</div></td>
+                    <td className="p-3">
+                      {m.status === 'tidak_aktif'
+                        ? <div className="font-bold">{m.name || '-'}</div>
+                        : <button onClick={() => showLink(m)} title="Papar pautan tetapkan kata laluan"
+                            className={`font-bold underline decoration-dotted underline-offset-4 text-left ${invite?.email === m.email ? 'text-hijau' : ''}`}>{m.name || '-'}</button>}
+                      <div className="text-kelabu">{m.email}</div>
+                    </td>
                     <td className="p-3">{m.jawatan}</td>
                     <td className="p-3">{ROLE_LABEL[m.role]}</td>
                     <td className="p-3"><span className={`text-xs font-bold rounded px-2 py-1 ${style}`}>{label}</span></td>
                     <td className="p-3 text-right whitespace-nowrap">
-                      <button onClick={() => { setEditing(m); setInvite(null); }} className="text-hijau font-bold min-h-10 px-2">Edit</button>
+                      <button onClick={() => setEditing(m)} className="text-hijau font-bold min-h-10 px-2">Edit</button>
                       {m.uid !== user.uid && m.role !== 'setiausaha' && m.status !== 'tidak_aktif' && (
                         <button onClick={() => deactivate(m)} className="text-[#9A3412] font-bold min-h-10 px-2">Nyahaktif</button>
                       )}
@@ -187,24 +208,27 @@ function EditForm({ member, onSubmit, onCancel }) {
 }
 
 // Selepas akaun dicipta: Setiausaha hantar pautan tetapkan kata laluan kepada AJK
-function InviteResult({ invite, onClose }) {
+function InviteResult({ invite }) {
   const [copied, setCopied] = useState(false);
-  const text = `Assalamualaikum ${invite.name}. Akaun AJK anda untuk sistem dana masjid telah dicipta. Tetapkan kata laluan di pautan ini, kemudian log masuk dengan emel ${invite.email}:\n${invite.link}`;
+  const text = `Assalamualaikum ${invite.name}. Akaun AJK anda untuk sistem dana masjid telah disediakan. Tetapkan kata laluan di pautan ini, kemudian log masuk dengan emel ${invite.email}:\n${invite.link}`;
 
   async function copy() {
-    try { await navigator.clipboard.writeText(text); setCopied(true); } catch { setCopied(false); }
+    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); }
+    catch { setCopied(false); }
   }
 
   return (
     <div className="mt-4 p-5 rounded-2xl border border-[#EBD39A] bg-[#FFF4DC]">
-      <div className="font-extrabold">Akaun {invite.name} dicipta</div>
-      <p className="text-sm mt-1">Hantar pautan ini kepada mereka untuk menetapkan kata laluan. Jangan kongsi di kumpulan awam.</p>
-      <div className="flex flex-wrap gap-2 mt-3">
-        <button onClick={copy} className="min-h-11 px-4 rounded-lg bg-white border border-[#CFC8B6] font-bold">{copied ? 'Disalin' : 'Salin mesej'}</button>
-        <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer"
-          className="min-h-11 px-4 rounded-lg bg-hijau text-white font-bold flex items-center">Hantar melalui WhatsApp</a>
-        <button onClick={onClose} className="min-h-11 px-4 font-bold text-kelabu">Tutup</button>
-      </div>
+      <div className="font-extrabold">Pautan untuk {invite.name}</div>
+      <div className="text-sm text-kelabu break-all">{invite.email}</div>
+      <p className="text-sm mt-1">Hantar kepada mereka untuk menetapkan kata laluan. Pautan luput dalam masa lebih kurang sejam; klik nama sekali lagi untuk pautan baharu. Jangan kongsi di kumpulan awam.</p>
+      {invite.link ? (
+        <div className="flex flex-wrap gap-2 mt-3">
+          <button onClick={copy} className="min-h-11 px-4 rounded-lg bg-white border border-[#CFC8B6] font-bold">{copied ? 'Disalin' : 'Salin mesej'}</button>
+          <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer"
+            className="min-h-11 px-4 rounded-lg bg-hijau text-white font-bold flex items-center">Hantar melalui WhatsApp</a>
+        </div>
+      ) : <p className="mt-3 text-sm font-bold">Menyediakan pautan…</p>}
     </div>
   );
 }

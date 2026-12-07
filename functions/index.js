@@ -140,6 +140,21 @@ exports.updateAjk = onCall(async (req) => {
   return { ok: true };
 });
 
+// Setiausaha jana pautan tetapkan kata laluan untuk akaun AJK (baharu setiap kali; luput sendiri)
+exports.ajkLink = onCall(async (req) => {
+  const { masjidId, uid } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireString(uid, 'uid');
+  requireRole(req.auth, masjidId, ['setiausaha']);
+  const mem = await db.collection('memberships').doc(`${masjidId}_${uid}`).get();
+  if (!mem.exists) throw new HttpsError('not-found', 'Akaun tiada.');
+  if (mem.data().status === 'tidak_aktif') throw new HttpsError('failed-precondition', 'Akaun ini tidak aktif.');
+  const user = await admin.auth().getUser(uid);
+  if (!user.email) throw new HttpsError('failed-precondition', 'Akaun ini tiada emel.');
+  const link = await admin.auth().generatePasswordResetLink(user.email);
+  return { setPasswordLink: link };
+});
+
 // Setiausaha nyahaktif akaun AJK
 exports.deactivateAjk = onCall(async (req) => {
   const { masjidId, uid } = req.data || {};
