@@ -92,7 +92,7 @@ export default function PengurusanAjk() {
         <div className="bg-white border border-garis rounded-2xl overflow-x-auto" style={{ flex: '999 1 520px' }}>
           <table className="w-full text-sm">
             <thead className="text-left text-kelabu">
-              <tr><th className="p-3">Nama</th><th className="p-3">Jawatan</th><th className="p-3">Peranan sistem</th><th className="p-3">Status</th><th className="p-3"></th></tr>
+              <tr><th className="p-3">Nama</th><th className="p-3">Jawatan</th><th className="p-3">Status</th><th className="p-3">Tindakan</th></tr>
             </thead>
             <tbody>
               {members.map((m) => {
@@ -106,10 +106,9 @@ export default function PengurusanAjk() {
                             className={`font-bold underline decoration-dotted underline-offset-4 text-left ${invite?.email === m.email ? 'text-hijau' : ''}`}>{m.name || '-'}</button>}
                       <div className="text-kelabu">{m.email}</div>
                     </td>
-                    <td className="p-3">{m.jawatan}</td>
-                    <td className="p-3">{ROLE_LABEL[m.role]}</td>
+                    <td className="p-3">{m.jawatan}{m.jawatan !== ROLE_LABEL[m.role] && <div className="text-kelabu">{ROLE_LABEL[m.role]}</div>}</td>
                     <td className="p-3"><span className={`text-xs font-bold rounded px-2 py-1 ${style}`}>{label}</span></td>
-                    <td className="p-3 text-right whitespace-nowrap">
+                    <td className="p-3 whitespace-nowrap">
                       <button onClick={() => setEditing(m)} className="text-hijau font-bold min-h-10 px-2">Edit</button>
                       {m.uid !== user.uid && m.role !== 'setiausaha' && m.status !== 'tidak_aktif' && (
                         <button onClick={() => deactivate(m)} className="text-[#9A3412] font-bold min-h-10 px-2">Nyahaktif</button>
@@ -118,7 +117,7 @@ export default function PengurusanAjk() {
                   </tr>
                 );
               })}
-              {members.length === 0 && <tr><td colSpan="5" className="p-6 text-kelabu">Belum ada akaun.</td></tr>}
+              {members.length === 0 && <tr><td colSpan="4" className="p-6 text-kelabu">Belum ada akaun.</td></tr>}
             </tbody>
           </table>
         </div>
