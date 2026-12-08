@@ -1,12 +1,13 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { createUserWithEmailAndPassword, onIdTokenChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, updateProfile } from 'firebase/auth';
-import { auth, firebaseReady } from './firebase.js';
+import { auth, call, firebaseReady } from './firebase.js';
 
 const AuthContext = createContext(null);
 
 // Simpan pengguna, peranan (dari custom claims) dan masjid yang dipilih
 export function AuthProvider({ children }) {
   const [state, setState] = useState({ loading: firebaseReady, user: null, roles: {}, kariah: {}, masjidId: null });
+  const synced = useRef(null); // uid yang sudah diselaraskan dalam sesi ini
 
   useEffect(() => {
     if (!firebaseReady) return;
@@ -18,6 +19,16 @@ export function AuthProvider({ children }) {
       const saved = localStorage.getItem('masjidId');
       const masjidId = saved && roles[saved] ? saved : Object.keys(roles)[0] || null;
       setState({ loading: false, user, roles, kariah, masjidId });
+
+      // AJK juga ahli kariah: selaraskan akaun AJK lama yang belum ada keahlian kariah (sekali setiap sesi)
+      const missing = Object.keys(roles).some((id) => roles[id] !== 'ak' && !kariah[id]);
+      if (missing && synced.current !== user.uid) {
+        synced.current = user.uid;
+        try {
+          const res = await call('syncKariah', {});
+          if (res?.added?.length) await user.getIdToken(true); // mencetus semula onIdTokenChanged
+        } catch { /* cuba lagi pada sesi seterusnya */ }
+      }
     });
   }, []);
 

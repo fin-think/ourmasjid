@@ -129,6 +129,8 @@ masjidId, uid, action, target, at. Ditulis oleh Functions sahaja.
 
 Token AK membawa `k: { <masjidId>: true }` (berasingan daripada peranan AJK dalam `m`). Daftar melalui `/kariah/daftar/{masjidId}`, terus aktif.
 
+**AJK juga ahli kariah.** Akaun AJK yang dijemput terus didaftar sebagai ahli kariah (`via: 'ajk'`). Bila dinyahaktif sebagai AJK, hanya `m[masjidId]` ditarik; keahlian kariah (`k`) dan rekodnya kekal. AJK lama diselaraskan oleh `syncKariah` semasa log masuk.
+
 | Koleksi | Id | Medan utama | Siapa baca |
 | --- | --- | --- | --- |
 | `ahliKariah` | `{masjidId}_{uid}` | memberNo (`AK-000001`), name, phone, email, children[{id,name,birthYear}], status, joinedAt | pemilik, AJK |

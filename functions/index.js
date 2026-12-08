@@ -135,6 +135,8 @@ exports.inviteAjk = onCall(async (req) => {
     audit(tx, masjidId, req.auth.uid, 'inviteAjk', memRef.id);
   });
   await setMasjidClaim(user.uid, masjidId, role);
+  // AJK juga ahli kariah masjid itu; kekal ahli kariah walaupun kemudian dinyahaktif sebagai AJK
+  await ensureKariah(user.uid, masjidId, { name: name || user.displayName || '', email: cleanEmail, via: 'ajk' });
 
   const link = await admin.auth().generatePasswordResetLink(cleanEmail);
   return { uid: user.uid, setPasswordLink: link };
@@ -616,15 +618,11 @@ function newId() {
 // ---------- Daftar dan profil ----------
 
 // Pengguna yang log masuk mendaftar sebagai ahli kariah sesebuah masjid (terus aktif)
-exports.joinMasjid = onCall(async (req) => {
-  if (!req.auth) throw new HttpsError('unauthenticated', 'Sila log masuk.');
-  const { masjidId, name, phone } = req.data || {};
-  requireString(masjidId, 'masjidId');
-  const cleanName = requireString(name, 'Nama');
-  const uid = req.auth.uid;
+// Pastikan pengguna ialah ahli kariah masjid itu: cipta rekod (dengan no. ahli) jika belum ada,
+// dan tambah k[masjidId] dalam token. Dipanggil semasa daftar AK, jemput AJK dan selaras AJK lama.
+async function ensureKariah(uid, masjidId, { name, email, phone, via }) {
   const masjidRef = db.collection('masjids').doc(masjidId);
   const akRef = db.collection('ahliKariah').doc(`${masjidId}_${uid}`);
-
   let memberNo;
   await db.runTransaction(async (tx) => {
     const [masjid, existing] = await Promise.all([tx.get(masjidRef), tx.get(akRef)]);
@@ -634,18 +632,48 @@ exports.joinMasjid = onCall(async (req) => {
     memberNo = `AK-${String(seq).padStart(6, '0')}`;
     tx.update(masjidRef, { kariahSeq: seq });
     tx.set(akRef, {
-      masjidId, uid, memberNo, name: cleanName, phone: cleanText(phone, 30),
-      email: req.auth.token.email || '', children: [], status: 'aktif',
+      masjidId, uid, memberNo, name: name || '', phone: cleanText(phone, 30),
+      email: email || '', children: [], status: 'aktif', via: via || 'daftar',
       joinedAt: FieldValue.serverTimestamp(),
     });
-    tx.set(db.collection('users').doc(uid), { name: cleanName, email: req.auth.token.email || '' }, { merge: true });
     audit(tx, masjidId, uid, 'joinMasjid', akRef.id);
   });
-
   const user = await admin.auth().getUser(uid);
   const claims = user.customClaims || {};
-  await admin.auth().setCustomUserClaims(uid, { ...claims, k: { ...(claims.k || {}), [masjidId]: true } });
+  if (!(claims.k || {})[masjidId]) {
+    await admin.auth().setCustomUserClaims(uid, { ...claims, k: { ...(claims.k || {}), [masjidId]: true } });
+  }
+  return memberNo;
+}
+
+// Pengguna yang log masuk mendaftar sebagai ahli kariah sesebuah masjid (terus aktif)
+exports.joinMasjid = onCall(async (req) => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sila log masuk.');
+  const { masjidId, name, phone } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  const cleanName = requireString(name, 'Nama');
+  const uid = req.auth.uid;
+  await db.collection('users').doc(uid).set({ name: cleanName, email: req.auth.token.email || '' }, { merge: true });
+  const memberNo = await ensureKariah(uid, masjidId, { name: cleanName, email: req.auth.token.email || '', phone, via: 'daftar' });
   return { memberNo };
+});
+
+// AJK yang aktif sentiasa juga ahli kariah masjidnya. Dipanggil oleh app selepas log masuk
+// untuk AJK yang dicipta sebelum peraturan ini wujud.
+exports.syncKariah = onCall(async (req) => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sila log masuk.');
+  const uid = req.auth.uid;
+  const m = req.auth.token.m || {};
+  const k = req.auth.token.k || {};
+  const added = [];
+  for (const masjidId of Object.keys(m)) {
+    if (k[masjidId] || m[masjidId] === 'ak') continue;
+    const mem = await db.collection('memberships').doc(`${masjidId}_${uid}`).get();
+    if (!mem.exists || mem.data().status === 'tidak_aktif') continue;
+    await ensureKariah(uid, masjidId, { name: mem.data().name || req.auth.token.name || '', email: req.auth.token.email || '', via: 'ajk' });
+    added.push(masjidId);
+  }
+  return { added };
 });
 
 // AK kemas kini nama, telefon dan senarai anak (untuk kempen)

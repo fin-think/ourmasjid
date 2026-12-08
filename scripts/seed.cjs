@@ -42,7 +42,16 @@ async function main() {
   catch { user = await admin.auth().createUser({ email }); }
 
   const claims = user.customClaims || {};
-  await admin.auth().setCustomUserClaims(user.uid, { ...claims, m: { ...(claims.m || {}), [masjidRef.id]: 'setiausaha' } });
+  await admin.auth().setCustomUserClaims(user.uid, {
+    ...claims,
+    m: { ...(claims.m || {}), [masjidRef.id]: 'setiausaha' },
+    k: { ...(claims.k || {}), [masjidRef.id]: true }, // AJK juga ahli kariah
+  });
+  await masjidRef.update({ kariahSeq: 1 });
+  await db.doc(`ahliKariah/${masjidRef.id}_${user.uid}`).set({
+    masjidId: masjidRef.id, uid: user.uid, memberNo: 'AK-000001', name: '', phone: '', email,
+    children: [], status: 'aktif', via: 'ajk', joinedAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
   await db.doc(`users/${user.uid}`).set({ email, name: '', createdAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
   await db.doc(`memberships/${masjidRef.id}_${user.uid}`).set({
     masjidId: masjidRef.id, uid: user.uid, role: 'setiausaha', jawatan: 'Setiausaha', status: 'aktif', name: '', email,

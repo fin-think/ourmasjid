@@ -24,7 +24,8 @@ const MENU = [
 ];
 
 export default function Layout() {
-  const { user, role, roles, masjidId, pickMasjid, logout } = useAuth();
+  const { user, role, roles, kariah, masjidId, pickMasjid, logout } = useAuth();
+  const isKariah = !!kariah?.[masjidId];
   const items = MENU.filter((m) => !m.roles || m.roles.includes(role));
   const [masjidName, setMasjidName] = useState('');
   const [logoUrl, setLogoUrl] = useState(null);
@@ -94,6 +95,9 @@ export default function Layout() {
                 {Object.keys(roles).map((id) => <option key={id} value={id}>{id}</option>)}
               </select>
             )}
+            {isKariah && (
+              <a href="/kariah" className="mt-4 min-h-12 rounded-2xl bg-emas text-teks font-extrabold flex items-center justify-center">Tukar ke Portal Ahli Kariah</a>
+            )}
             <div className="mt-4 p-3 rounded-2xl bg-krim flex items-center justify-between gap-3 text-sm">
               <div className="min-w-0"><div className="font-bold truncate">{user.email}</div><div className="text-kelabu">{ROLE_LABEL[role]}</div></div>
               <button onClick={logout} className="min-h-11 px-4 rounded-xl border border-[#CFC8B6] font-bold text-[#9A3412] shrink-0">Log keluar</button>
@@ -120,7 +124,10 @@ export default function Layout() {
             {m.label}
           </NavLink>
         ))}
-        <div className="md:mt-auto w-full p-3 rounded-xl bg-white/10 text-sm">
+        {isKariah && (
+          <a href="/kariah" className="md:mt-auto px-3 py-2.5 rounded-lg text-[15px] font-bold bg-emas text-teks text-center">Portal Ahli Kariah</a>
+        )}
+        <div className={`${isKariah ? 'md:mt-2' : 'md:mt-auto'} w-full p-3 rounded-xl bg-white/10 text-sm`}>
           <div className="font-bold truncate">{user.email}</div>
           <div className="text-white/70">{ROLE_LABEL[role]}</div>
           <button onClick={logout} className="mt-2 underline">Log keluar</button>

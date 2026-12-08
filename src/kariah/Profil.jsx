@@ -4,7 +4,8 @@ import { useAuth } from '../lib/auth.jsx';
 import { useKariah, Card, Notice, inputCls } from './context.jsx';
 
 export default function Profil() {
-  const { user, logout } = useAuth();
+  const { user, logout, roles } = useAuth();
+  const isAjk = Object.values(roles || {}).some((r) => r && r !== 'ak');
   const { masjidId, masjid, ak, masjidIds, pick } = useKariah();
   const [f, setF] = useState(null);
   const [msg, setMsg] = useState(null);
@@ -67,6 +68,7 @@ export default function Profil() {
           </select>
         </label>
       )}
+      {isAjk && <a href="/" className="min-h-12 rounded-xl bg-emas text-teks font-extrabold flex items-center justify-center">Tukar ke Portal AJK</a>}
       <button onClick={logout} className="min-h-12 rounded-xl border border-[#CFC8B6] bg-white font-bold text-[#9A3412]">Log keluar</button>
     </div>
   );
