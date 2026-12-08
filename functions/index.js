@@ -373,12 +373,15 @@ const FUND_MANAGERS = ['bendahari'];
 
 // Tarikh 'YYYY-MM-DD' (waktu Malaysia) -> Date tengah hari; kosong = sekarang
 function parseMytDate(date) {
-  if (!date) return new Date();
+  const now = new Date();
+  if (!date) return now;
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   if (!m) throw new HttpsError('invalid-argument', 'Tarikh tidak sah.');
-  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12) - MYT_OFFSET_MS);
-  if (d > new Date()) throw new HttpsError('invalid-argument', 'Tarikh tidak boleh pada masa hadapan.');
-  return d;
+  const todayMyt = new Date(now.getTime() + MYT_OFFSET_MS).toISOString().slice(0, 10);
+  if (date > todayMyt) throw new HttpsError('invalid-argument', 'Tarikh tidak boleh pada masa hadapan.');
+  // Hari ini: guna masa sekarang. Tarikh lepas: tengah hari waktu Malaysia.
+  if (date === todayMyt) return now;
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12) - MYT_OFFSET_MS);
 }
 
 // Rujukan laporan bulanan dan tahunan bagi tarikh itu (untuk semak tempoh dikunci)
