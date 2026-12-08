@@ -4,6 +4,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import { ROLE_LABEL } from '../lib/format.js';
+import MasjidLogo from './MasjidLogo.jsx';
 
 // Menu ikut peranan. Pengurusan AJK hanya untuk Setiausaha.
 const MENU = [
@@ -15,14 +16,16 @@ const MENU = [
   { to: '/penyesuaian', label: 'Penyesuaian bank', roles: ['bendahari', 'penolong_bendahari'] },
   { to: '/laporan', label: 'Laporan' },
   { to: '/ajk', label: 'Pengurusan AJK', short: 'AJK', roles: ['setiausaha'] },
+  { to: '/profil', label: 'Profil masjid', short: 'Profil', roles: ['setiausaha'] },
 ];
 
 export default function Layout() {
   const { user, role, roles, masjidId, pickMasjid, logout } = useAuth();
   const items = MENU.filter((m) => !m.roles || m.roles.includes(role));
   const [masjidName, setMasjidName] = useState('');
+  const [logoUrl, setLogoUrl] = useState(null);
 
-  useEffect(() => onSnapshot(doc(db, 'masjids', masjidId), (s) => setMasjidName(s.data()?.name || ''), () => setMasjidName('')), [masjidId]);
+  useEffect(() => onSnapshot(doc(db, 'masjids', masjidId), (s) => { setMasjidName(s.data()?.name || ''); setLogoUrl(s.data()?.logoUrl || null); }, () => setMasjidName('')), [masjidId]);
 
   // Telefon: menu dibuka dengan butang Menu dan ditutup bila halaman bertukar
   const [menuOpen, setMenuOpen] = useState(false);
@@ -31,7 +34,7 @@ export default function Layout() {
   const current = items.find((m) => (m.to === '/' ? location.pathname === '/' : location.pathname.startsWith(m.to)));
 
   // Telefon: 4 menu utama ikut keutamaan, selebihnya dalam panel Lagi
-  const PRIORITY = ['/', '/baucar', '/kutipan', '/laporan', '/dana', '/ajk', '/buku-tunai', '/penyesuaian'];
+  const PRIORITY = ['/', '/baucar', '/kutipan', '/laporan', '/dana', '/ajk', '/buku-tunai', '/penyesuaian', '/profil'];
   const ordered = PRIORITY.map((to) => items.find((m) => m.to === to)).filter(Boolean);
   const primary = ordered.slice(0, 4);
   const more = ordered.slice(4);
@@ -40,9 +43,12 @@ export default function Layout() {
   return (
     <div className="min-h-screen flex flex-wrap max-md:content-start">
       {/* Telefon: bar atas ringkas */}
-      <header className="md:hidden print:hidden w-full bg-hijau text-white px-4 py-3">
-        <div className="font-extrabold leading-tight truncate">{masjidName || 'OurMasjid'}</div>
-        <div className="text-xs text-white/75">{current?.label || 'OurMasjid'} · {ROLE_LABEL[role]}</div>
+      <header className="md:hidden print:hidden w-full bg-hijau text-white px-4 py-3 flex items-center gap-3">
+        <MasjidLogo url={logoUrl} name={masjidName} size={40} />
+        <div className="min-w-0">
+          <div className="font-extrabold leading-tight truncate">{masjidName || 'OurMasjid'}</div>
+          <div className="text-xs text-white/75">{current?.label || 'OurMasjid'} · {ROLE_LABEL[role]}</div>
+        </div>
       </header>
 
       {/* Telefon: bar navigasi bawah (4 menu utama + Lagi) */}
@@ -95,6 +101,7 @@ export default function Layout() {
       {/* Desktop: sidebar seperti sebelum ini */}
       <aside className="hidden md:flex print:hidden w-full md:w-60 bg-hijau text-white p-3 md:flex-col gap-1 flex-wrap">
         <div className="px-3 py-2 w-full">
+          <MasjidLogo url={logoUrl} name={masjidName} size={56} className="mb-2" />
           <div className="text-lg font-extrabold">OurMasjid</div>
           {Object.keys(roles).length > 1 ? (
             <select value={masjidId} onChange={(e) => pickMasjid(e.target.value)}
@@ -132,6 +139,7 @@ const ICONS = {
   '/ajk': <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c2 .6 3.5 2.4 3.5 5.5" /></>,
   '/buku-tunai': <><path d="M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3z" /><path d="M8 8h6M8 12h6" /></>,
   '/penyesuaian': <><path d="M4 7h13l-3-3M20 17H7l3 3" /></>,
+  '/profil': <><path d="M4 21V10l8-6 8 6v11" /><path d="M10 21v-5h4v5M12 4V2" /></>,
   lagi: <><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></>,
 };
 

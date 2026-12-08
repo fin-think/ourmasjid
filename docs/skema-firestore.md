@@ -43,6 +43,7 @@ Token pengguna membawa:
 | state | string | untuk `stateRules` |
 | type | `masjid` \| `surau` | |
 | status | `pilot` \| `aktif` \| `tidak_aktif` | |
+| logoUrl, logoPath | string? | logo masjid (Storage `masjids/{id}/logo/`), dipapar kepada AJK, AK dan MA |
 | createdAt | timestamp | |
 
 ### `users/{uid}`

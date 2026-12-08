@@ -4,6 +4,7 @@
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const admin = require('firebase-admin');
+const { getStorage, getDownloadURL } = require('firebase-admin/storage');
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -153,6 +154,37 @@ exports.ajkLink = onCall(async (req) => {
   if (!user.email) throw new HttpsError('failed-precondition', 'Akaun ini tiada emel.');
   const link = await admin.auth().generatePasswordResetLink(user.email);
   return { setPasswordLink: link };
+});
+
+// ---------- Profil masjid ----------
+
+// Setiausaha tetapkan logo masjid selepas memuat naik ke Storage (masjids/{id}/logo/...).
+// path null = buang logo.
+exports.setMasjidLogo = onCall(async (req) => {
+  const { masjidId, path } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireRole(req.auth, masjidId, ['setiausaha']);
+
+  let logoUrl = null;
+  let logoPath = null;
+  if (path) {
+    const re = new RegExp(`^masjids/${masjidId}/logo/[A-Za-z0-9._-]+$`);
+    if (typeof path !== 'string' || !re.test(path)) throw new HttpsError('invalid-argument', 'Laluan logo tidak sah.');
+    const file = getStorage().bucket().file(path);
+    const [exists] = await file.exists();
+    if (!exists) throw new HttpsError('not-found', 'Fail logo tidak dijumpai.');
+    const [meta] = await file.getMetadata();
+    if (!/^image\/(png|jpeg|webp)$/.test(meta.contentType || '')) throw new HttpsError('invalid-argument', 'Logo mesti gambar PNG, JPG atau WebP.');
+    logoUrl = await getDownloadURL(file);
+    logoPath = path;
+  }
+
+  const ref = db.collection('masjids').doc(masjidId);
+  await db.runTransaction(async (tx) => {
+    tx.update(ref, { logoUrl, logoPath, updatedAt: FieldValue.serverTimestamp() });
+    audit(tx, masjidId, req.auth.uid, path ? 'setMasjidLogo' : 'removeMasjidLogo', masjidId);
+  });
+  return { logoUrl };
 });
 
 // Setiausaha nyahaktif akaun AJK

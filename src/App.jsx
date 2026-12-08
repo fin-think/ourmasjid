@@ -10,6 +10,7 @@ import PengurusanAjk from './pages/PengurusanAjk.jsx';
 import Laporan from './pages/Laporan.jsx';
 import Kutipan from './pages/Kutipan.jsx';
 import Dana from './pages/Dana.jsx';
+import ProfilMasjid from './pages/ProfilMasjid.jsx';
 
 export default function App() {
   const { loading, user, role } = useAuth();
@@ -44,6 +45,7 @@ export default function App() {
         <Route path="penyesuaian" element={<Placeholder title="Penyesuaian bank" />} />
         <Route path="laporan" element={<Laporan />} />
         <Route path="ajk" element={<PengurusanAjk />} />
+        <Route path="profil" element={<ProfilMasjid />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Route>
     </Routes>

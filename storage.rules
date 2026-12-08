@@ -17,6 +17,15 @@ service firebase.storage {
       allow update, delete: if false;
     }
 
+    // Logo masjid: maklumat awam, sesiapa boleh lihat; hanya Setiausaha boleh muat naik
+    match /masjids/{masjidId}/logo/{file} {
+      allow read: if true;
+      allow create: if roleAt(masjidId) == 'setiausaha'
+        && request.resource.size < 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg|webp)');
+      allow update, delete: if false;
+    }
+
     match /{all=**} {
       allow read, write: if false;
     }
