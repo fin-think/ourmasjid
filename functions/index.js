@@ -50,6 +50,43 @@ function audit(tx, masjidId, uid, action, target) {
   });
 }
 
+// Bulan 'YYYY-MM' (waktu Malaysia) bagi satu tarikh
+function monthKey(when) {
+  const myt = new Date(when.getTime() + MYT_OFFSET_MS);
+  return `${myt.getUTCFullYear()}-${String(myt.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+// Ringkasan awam terimaan/belanja bulanan (dibaca oleh ahli kariah)
+function statsInc(tx, masjidId, when, field, amountSen) {
+  tx.set(db.collection('masjidStats').doc(masjidId), {
+    masjidId, months: { [monthKey(when)]: { [field]: FieldValue.increment(amountSen) } },
+  }, { merge: true });
+}
+
+// Tulis satu kutipan: rekod kutipan, baki dana, entri lejar, ringkasan bulanan.
+// Pemanggil mesti sudah membaca dana dan menyemak tempoh dikunci (semua bacaan sebelum tulisan).
+function writeCollection(tx, { masjidId, fundRef, fund, kind, amountSen, when, slipNo, receiptNo, witnessNames, description, uid, donationId }) {
+  const cRef = db.collection('collections').doc();
+  tx.set(cRef, {
+    masjidId, fundId: fundRef.id, kind, amountSen, date: when,
+    slipNo: slipNo ? String(slipNo).trim() : null,
+    receiptNo: receiptNo ? String(receiptNo).trim() : null,
+    witnessNames: witnessNames || [],
+    description: description ? String(description).trim() : '',
+    donationId: donationId || null,
+    createdBy: uid, createdAt: FieldValue.serverTimestamp(),
+  });
+  tx.update(fundRef, { balanceSen: (fund.balanceSen || 0) + amountSen, raisedSen: FieldValue.increment(amountSen) });
+  tx.set(db.collection('ledgerEntries').doc(), {
+    masjidId, fundId: fundRef.id, date: when, direction: 'in', amountSen,
+    source: 'collection', refId: cRef.id,
+    description: description ? String(description).trim() : KIND_LABEL[kind],
+    reversalOf: null, createdBy: uid, createdAt: FieldValue.serverTimestamp(),
+  });
+  statsInc(tx, masjidId, when, 'inSen', amountSen);
+  return cRef.id;
+}
+
 async function setMasjidClaim(uid, masjidId, role) {
   const user = await admin.auth().getUser(uid);
   const claims = user.customClaims || {};
@@ -304,6 +341,7 @@ exports.approveVoucher = onCall(async (req) => {
     if (balance < d.amountSen) throw new HttpsError('failed-precondition', 'Baki dana tidak mencukupi.');
 
     tx.update(fundRef, { balanceSen: balance - d.amountSen });
+    statsInc(tx, d.masjidId, new Date(), 'outSen', d.amountSen);
     tx.set(db.collection('ledgerEntries').doc(), {
       masjidId: d.masjidId, fundId: d.fundId, date: FieldValue.serverTimestamp(),
       direction: 'out', amountSen: d.amountSen, source: 'voucher', refId: voucherId,
@@ -450,53 +488,27 @@ exports.recordCollection = onCall(async (req) => {
   requireString(fundId, 'Dana');
   requireSen(amountSen);
   if (!KIND_LABEL[kind]) throw new HttpsError('invalid-argument', 'Jenis kutipan tidak sah.');
-
-  // Tarikh kutipan 'YYYY-MM-DD' (waktu Malaysia). Kosong = hari ini.
-  let when = new Date();
-  if (date) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-    if (!m) throw new HttpsError('invalid-argument', 'Tarikh tidak sah.');
-    when = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12) - MYT_OFFSET_MS);
-    if (when > new Date()) throw new HttpsError('invalid-argument', 'Tarikh tidak boleh pada masa hadapan.');
-  }
-  const myt = new Date(when.getTime() + MYT_OFFSET_MS);
-  const ym = `${myt.getUTCFullYear()}-${String(myt.getUTCMonth() + 1).padStart(2, '0')}`;
-
+  const when = parseMytDate(date);
   const names = Array.isArray(witnessNames)
     ? witnessNames.map((n) => String(n).trim()).filter(Boolean).slice(0, 10) : [];
 
   const fundRef = db.collection('funds').doc(fundId);
-  const cRef = db.collection('collections').doc();
-  const monthlyRef = db.collection('reports').doc(`${masjidId}_bulanan_${ym}`);
-  const yearlyRef = db.collection('reports').doc(`${masjidId}_tahunan_${ym.slice(0, 4)}`);
-
+  let collectionId;
   await db.runTransaction(async (tx) => {
-    const [fund, monthly, yearly] = await Promise.all([tx.get(fundRef), tx.get(monthlyRef), tx.get(yearlyRef)]);
+    const [fund, ...locks] = await Promise.all([tx.get(fundRef), ...lockedReportRefs(masjidId, when).map((r) => tx.get(r))]);
     if (!fund.exists || fund.data().masjidId !== masjidId || !fund.data().active) {
       throw new HttpsError('invalid-argument', 'Dana tidak sah.');
     }
-    // Tempoh yang laporannya sudah dihantar kepada Majlis Agama dikunci
-    if (monthly.exists || yearly.exists) {
+    if (locks.some((l) => l.exists)) {
       throw new HttpsError('failed-precondition', 'Laporan tempoh ini sudah dihantar kepada Majlis Agama. Kutipan tidak boleh direkod pada tarikh itu.');
     }
-    tx.set(cRef, {
-      masjidId, fundId, kind, amountSen, date: when,
-      slipNo: slipNo ? String(slipNo).trim() : null,
-      receiptNo: receiptNo ? String(receiptNo).trim() : null,
-      witnessNames: names,
-      description: description ? String(description).trim() : '',
-      createdBy: req.auth.uid, createdAt: FieldValue.serverTimestamp(),
+    collectionId = writeCollection(tx, {
+      masjidId, fundRef, fund: fund.data(), kind, amountSen, when, slipNo, receiptNo,
+      witnessNames: names, description, uid: req.auth.uid,
     });
-    tx.update(fundRef, { balanceSen: (fund.data().balanceSen || 0) + amountSen });
-    tx.set(db.collection('ledgerEntries').doc(), {
-      masjidId, fundId, date: when, direction: 'in', amountSen,
-      source: 'collection', refId: cRef.id,
-      description: description ? String(description).trim() : KIND_LABEL[kind],
-      reversalOf: null, createdBy: req.auth.uid, createdAt: FieldValue.serverTimestamp(),
-    });
-    audit(tx, masjidId, req.auth.uid, 'recordCollection', cRef.id);
+    audit(tx, masjidId, req.auth.uid, 'recordCollection', collectionId);
   });
-  return { collectionId: cRef.id };
+  return { collectionId };
 });
 
 // ---------- Hantar laporan kepada Majlis Agama ----------
@@ -563,4 +575,441 @@ exports.submitReport = onCall(async (req) => {
     audit(tx, masjidId, req.auth.uid, 'submitReport', reportRef.id);
   });
   return { reportId: reportRef.id };
+});
+
+// =====================================================================
+// PORTAL AHLI KARIAH (AK)
+// Token AK membawa k: { <masjidId>: true }. Peranan AJK kekal dalam m.
+// =====================================================================
+
+const AJK_ROLES = ['setiausaha', 'pengerusi', 'bendahari', 'penolong_bendahari', 'pemeriksa'];
+
+function requireKariah(auth, masjidId) {
+  if (!auth) throw new HttpsError('unauthenticated', 'Sila log masuk.');
+  if (!(auth.token.k || {})[masjidId]) throw new HttpsError('permission-denied', 'Anda bukan ahli kariah masjid ini.');
+}
+
+function cleanText(v, max = 500) {
+  return typeof v === 'string' ? v.trim().slice(0, max) : '';
+}
+
+// Laluan fail mesti di bawah folder yang dijangka dan wujud di Storage
+async function checkUpload(path, prefix, types) {
+  if (typeof path !== 'string' || !path.startsWith(prefix) || path.includes('..') || !/^[A-Za-z0-9._/-]+$/.test(path)) {
+    throw new HttpsError('invalid-argument', 'Laluan fail tidak sah.');
+  }
+  const file = getStorage().bucket().file(path);
+  const [exists] = await file.exists();
+  if (!exists) throw new HttpsError('not-found', 'Fail tidak dijumpai.');
+  const [meta] = await file.getMetadata();
+  if (!types.test(meta.contentType || '')) throw new HttpsError('invalid-argument', 'Jenis fail tidak dibenarkan.');
+  return file;
+}
+
+function newId() {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+// ---------- Daftar dan profil ----------
+
+// Pengguna yang log masuk mendaftar sebagai ahli kariah sesebuah masjid (terus aktif)
+exports.joinMasjid = onCall(async (req) => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sila log masuk.');
+  const { masjidId, name, phone } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  const cleanName = requireString(name, 'Nama');
+  const uid = req.auth.uid;
+  const masjidRef = db.collection('masjids').doc(masjidId);
+  const akRef = db.collection('ahliKariah').doc(`${masjidId}_${uid}`);
+
+  let memberNo;
+  await db.runTransaction(async (tx) => {
+    const [masjid, existing] = await Promise.all([tx.get(masjidRef), tx.get(akRef)]);
+    if (!masjid.exists) throw new HttpsError('not-found', 'Masjid tidak dijumpai.');
+    if (existing.exists) { memberNo = existing.data().memberNo; return; }
+    const seq = (masjid.data().kariahSeq || 0) + 1;
+    memberNo = `AK-${String(seq).padStart(6, '0')}`;
+    tx.update(masjidRef, { kariahSeq: seq });
+    tx.set(akRef, {
+      masjidId, uid, memberNo, name: cleanName, phone: cleanText(phone, 30),
+      email: req.auth.token.email || '', children: [], status: 'aktif',
+      joinedAt: FieldValue.serverTimestamp(),
+    });
+    tx.set(db.collection('users').doc(uid), { name: cleanName, email: req.auth.token.email || '' }, { merge: true });
+    audit(tx, masjidId, uid, 'joinMasjid', akRef.id);
+  });
+
+  const user = await admin.auth().getUser(uid);
+  const claims = user.customClaims || {};
+  await admin.auth().setCustomUserClaims(uid, { ...claims, k: { ...(claims.k || {}), [masjidId]: true } });
+  return { memberNo };
+});
+
+// AK kemas kini nama, telefon dan senarai anak (untuk kempen)
+exports.updateKariahProfile = onCall(async (req) => {
+  const { masjidId, name, phone, children } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireKariah(req.auth, masjidId);
+  const kids = Array.isArray(children) ? children.slice(0, 10).map((c) => ({
+    id: /^[a-z0-9]{4,12}$/.test(c?.id || '') ? c.id : newId(),
+    name: requireString(c?.name, 'Nama anak').slice(0, 80),
+    birthYear: Number.isInteger(c?.birthYear) ? c.birthYear : null,
+  })) : [];
+  await db.collection('ahliKariah').doc(`${masjidId}_${req.auth.uid}`).update({
+    name: requireString(name, 'Nama').slice(0, 80), phone: cleanText(phone, 30), children: kids,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  return { ok: true };
+});
+
+// ---------- Khairat ----------
+
+exports.saveKhairatFamily = onCall(async (req) => {
+  const { masjidId, family } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireKariah(req.auth, masjidId);
+  const list = Array.isArray(family) ? family.slice(0, 20).map((f) => ({
+    name: requireString(f?.name, 'Nama ahli keluarga').slice(0, 80),
+    hubungan: cleanText(f?.hubungan, 40),
+    birthYear: Number.isInteger(f?.birthYear) ? f.birthYear : null,
+  })) : [];
+  await db.collection('khairat').doc(`${masjidId}_${req.auth.uid}`).set({
+    masjidId, uid: req.auth.uid, family: list, updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
+  return { ok: true };
+});
+
+// ---------- Derma: AK lapor "Saya dah derma", AJK sahkan ----------
+
+exports.submitDonation = onCall(async (req) => {
+  const { masjidId, fundId, amountSen, date, receiptPath, note, khairatYear } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireKariah(req.auth, masjidId);
+  requireString(fundId, 'Dana');
+  requireSen(amountSen);
+  const when = parseMytDate(date);
+  const uid = req.auth.uid;
+
+  const fund = await db.collection('funds').doc(fundId).get();
+  if (!fund.exists || fund.data().masjidId !== masjidId || !fund.data().active
+    || !(fund.data().public || fund.data().type === 'khairat')) {
+    throw new HttpsError('invalid-argument', 'Tabung tidak sah.');
+  }
+  let year = null;
+  if (khairatYear !== undefined && khairatYear !== null) {
+    if (fund.data().type !== 'khairat' || !Number.isInteger(khairatYear) || khairatYear < 2000 || khairatYear > 2100) {
+      throw new HttpsError('invalid-argument', 'Tahun yuran khairat tidak sah.');
+    }
+    year = khairatYear;
+  }
+  if (receiptPath) await checkUpload(receiptPath, `masjids/${masjidId}/derma/${uid}/`, /^(image\/(png|jpeg|webp)|application\/pdf)$/);
+
+  const ak = await db.collection('ahliKariah').doc(`${masjidId}_${uid}`).get();
+  const ref = db.collection('donations').doc();
+  await ref.set({
+    masjidId, uid, name: ak.data()?.name || '', memberNo: ak.data()?.memberNo || '',
+    fundId, fundName: fund.data().name, amountSen, date: when,
+    receiptPath: receiptPath || null, note: cleanText(note, 300), khairatYear: year,
+    status: 'menunggu', createdAt: FieldValue.serverTimestamp(),
+  });
+  return { donationId: ref.id };
+});
+
+// Bendahari / Penolong sahkan derma AK selepas semak penyata bank -> jadi kutipan
+exports.verifyDonation = onCall(async (req) => {
+  const { donationId, approve, kind, reason } = req.data || {};
+  requireString(donationId, 'donationId');
+  const dRef = db.collection('donations').doc(donationId);
+
+  await db.runTransaction(async (tx) => {
+    const dSnap = await tx.get(dRef);
+    if (!dSnap.exists) throw new HttpsError('not-found', 'Rekod derma tiada.');
+    const d = dSnap.data();
+    requireRole(req.auth, d.masjidId, ['bendahari', 'penolong_bendahari']);
+    if (d.status !== 'menunggu') throw new HttpsError('failed-precondition', 'Derma ini sudah diproses.');
+
+    if (!approve) {
+      tx.update(dRef, { status: 'ditolak', reason: cleanText(reason, 300) || 'Tidak dijumpai dalam penyata bank', verifiedBy: req.auth.uid, verifiedAt: FieldValue.serverTimestamp() });
+      audit(tx, d.masjidId, req.auth.uid, 'rejectDonation', donationId);
+      return;
+    }
+    const k = kind === 'bank' ? 'bank' : 'qr';
+    const when = d.date.toDate();
+    const fundRef = db.collection('funds').doc(d.fundId);
+    const [fund, ...locks] = await Promise.all([tx.get(fundRef), ...lockedReportRefs(d.masjidId, when).map((r) => tx.get(r))]);
+    if (!fund.exists || !fund.data().active) throw new HttpsError('failed-precondition', 'Tabung tidak aktif.');
+    if (locks.some((l) => l.exists)) throw new HttpsError('failed-precondition', 'Laporan tempoh tarikh derma ini sudah dihantar. Rekod sebagai kutipan biasa pada tarikh semasa.');
+
+    const collectionId = writeCollection(tx, {
+      masjidId: d.masjidId, fundRef, fund: fund.data(), kind: k, amountSen: d.amountSen, when,
+      description: `Derma ${d.name || 'ahli kariah'} (${d.memberNo || ''})${d.khairatYear ? ` yuran khairat ${d.khairatYear}` : ''}`,
+      uid: req.auth.uid, donationId,
+    });
+    tx.update(dRef, { status: 'disahkan', collectionId, verifiedBy: req.auth.uid, verifiedAt: FieldValue.serverTimestamp() });
+    if (d.khairatYear) {
+      tx.set(db.collection('khairat').doc(`${d.masjidId}_${d.uid}`), {
+        masjidId: d.masjidId, uid: d.uid, paidYears: FieldValue.arrayUnion(d.khairatYear), updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }
+    audit(tx, d.masjidId, req.auth.uid, 'verifyDonation', donationId);
+  });
+  return { ok: true };
+});
+
+// ---------- Aduan Prihatin ----------
+
+exports.submitAduan = onCall(async (req) => {
+  const { masjidId, forSelf, beneficiaryName, phone, jenis, kekerapan, butiran, photoPaths, bank } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireKariah(req.auth, masjidId);
+  if (!['kewangan', 'bukan_kewangan'].includes(jenis)) throw new HttpsError('invalid-argument', 'Jenis bantuan tidak sah.');
+  if (!['sekali', 'berulang'].includes(kekerapan)) throw new HttpsError('invalid-argument', 'Kekerapan tidak sah.');
+  const uid = req.auth.uid;
+  const photos = Array.isArray(photoPaths) ? photoPaths.slice(0, 3) : [];
+  for (const p of photos) await checkUpload(p, `masjids/${masjidId}/aduan/${uid}/`, /^image\/(png|jpeg|webp)$/);
+
+  const ak = await db.collection('ahliKariah').doc(`${masjidId}_${uid}`).get();
+  const ref = db.collection('aduan').doc();
+  await ref.set({
+    masjidId, uid, reporterName: ak.data()?.name || '', reporterNo: ak.data()?.memberNo || '',
+    forSelf: forSelf !== false,
+    beneficiaryName: forSelf !== false ? (ak.data()?.name || '') : requireString(beneficiaryName, 'Nama penerima').slice(0, 80),
+    phone: cleanText(phone, 30), jenis, kekerapan, butiran: requireString(butiran, 'Butiran').slice(0, 2000),
+    photoPaths: photos,
+    bank: jenis === 'kewangan' ? {
+      holder: cleanText(bank?.holder, 80), bank: cleanText(bank?.bank, 60), account: cleanText(bank?.account, 30),
+    } : null,
+    status: 'baharu', createdAt: FieldValue.serverTimestamp(),
+  });
+  return { aduanId: ref.id };
+});
+
+// Setiausaha / Pengerusi nilai aduan: lawatan | lulus (cipta tabung khas) | tolak | selesai (laporan + bukti)
+exports.reviewAduan = onCall(async (req) => {
+  const { aduanId, action, visitDate, visitNote, title, summary, targetSen, exemptAttendance, reason, reportNote, proofPaths } = req.data || {};
+  requireString(aduanId, 'aduanId');
+  const aRef = db.collection('aduan').doc(aduanId);
+  const aSnap = await aRef.get();
+  if (!aSnap.exists) throw new HttpsError('not-found', 'Aduan tiada.');
+  const a = aSnap.data();
+  requireRole(req.auth, a.masjidId, ['setiausaha', 'pengerusi']);
+  const by = req.auth.uid;
+
+  if (action === 'lawatan') {
+    if (!['baharu', 'lawatan'].includes(a.status)) throw new HttpsError('failed-precondition', 'Aduan ini sudah dinilai.');
+    await aRef.update({ status: 'lawatan', visitDate: cleanText(visitDate, 20), visitNote: cleanText(visitNote, 500), updatedBy: by, updatedAt: FieldValue.serverTimestamp() });
+  } else if (action === 'tolak') {
+    if (!['baharu', 'lawatan'].includes(a.status)) throw new HttpsError('failed-precondition', 'Aduan ini sudah dinilai.');
+    await aRef.update({ status: 'ditolak', reason: requireString(reason, 'Sebab').slice(0, 500), updatedBy: by, updatedAt: FieldValue.serverTimestamp() });
+  } else if (action === 'lulus') {
+    if (!['baharu', 'lawatan'].includes(a.status)) throw new HttpsError('failed-precondition', 'Aduan ini sudah dinilai.');
+    const target = Number.isInteger(targetSen) && targetSen > 0 ? targetSen : null;
+    const fundRef = db.collection('funds').doc();
+    await db.runTransaction(async (tx) => {
+      tx.set(fundRef, {
+        masjidId: a.masjidId, name: `Bantuan: ${requireString(title, 'Tajuk').slice(0, 80)}`, type: 'bantuan',
+        restricted: true, public: true, tpri: false, qrLabel: null, balanceSen: 0, raisedSen: 0, active: true,
+        aduanId, kekerapan: a.kekerapan, targetSen: target, summary: cleanText(summary, 1000),
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      tx.update(aRef, {
+        status: 'lulus', fundId: fundRef.id, targetSen: target,
+        exemptAttendance: a.kekerapan === 'berulang' ? !!exemptAttendance : false,
+        updatedBy: by, updatedAt: FieldValue.serverTimestamp(),
+      });
+      audit(tx, a.masjidId, by, 'approveAduan', aduanId);
+    });
+    return { fundId: fundRef.id };
+  } else if (action === 'selesai') {
+    if (a.status !== 'lulus' || !a.fundId) throw new HttpsError('failed-precondition', 'Hanya aduan yang lulus boleh ditanda selesai.');
+    const paths = Array.isArray(proofPaths) ? proofPaths.slice(0, 4) : [];
+    const urls = [];
+    for (const p of paths) urls.push(await getDownloadURL(await checkUpload(p, `masjids/${a.masjidId}/bukti/`, /^image\/(png|jpeg|webp)$/)));
+    await db.runTransaction(async (tx) => {
+      tx.update(db.collection('funds').doc(a.fundId), {
+        completedAt: FieldValue.serverTimestamp(), reportNote: requireString(reportNote, 'Laporan').slice(0, 1000), proofUrls: urls,
+      });
+      tx.update(aRef, { status: 'selesai', updatedBy: by, updatedAt: FieldValue.serverTimestamp() });
+      audit(tx, a.masjidId, by, 'completeAduan', aduanId);
+    });
+  } else {
+    throw new HttpsError('invalid-argument', 'Tindakan tidak sah.');
+  }
+  return { ok: true };
+});
+
+// ---------- Kempen dan mata ganjaran ----------
+
+exports.createKempen = onCall(async (req) => {
+  const { masjidId, name, description, startDate, endDate, pointsPerVisit, rewards, targetSen } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireRole(req.auth, masjidId, ['setiausaha']);
+  const cleanName = requireString(name, 'Nama kempen').slice(0, 80);
+  const ppv = Number.isInteger(pointsPerVisit) && pointsPerVisit > 0 && pointsPerVisit <= 100 ? pointsPerVisit : 1;
+  const list = Array.isArray(rewards) ? rewards.slice(0, 12).map((r) => ({
+    id: newId(), name: requireString(r?.name, 'Nama ganjaran').slice(0, 60),
+    points: Number.isInteger(r?.points) && r.points > 0 ? r.points : 1,
+  })) : [];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate || '') || !/^\d{4}-\d{2}-\d{2}$/.test(endDate || '') || endDate < startDate) {
+    throw new HttpsError('invalid-argument', 'Tarikh kempen tidak sah.');
+  }
+  const fundRef = db.collection('funds').doc();
+  const kRef = db.collection('kempen').doc();
+  await db.runTransaction(async (tx) => {
+    tx.set(fundRef, {
+      masjidId, name: `Kempen: ${cleanName}`, type: 'kempen', restricted: true, public: true, tpri: false,
+      qrLabel: null, balanceSen: 0, raisedSen: 0, active: true, kempenId: kRef.id,
+      targetSen: Number.isInteger(targetSen) && targetSen > 0 ? targetSen : null,
+      summary: cleanText(description, 1000), createdAt: FieldValue.serverTimestamp(),
+    });
+    tx.set(kRef, {
+      masjidId, fundId: fundRef.id, name: cleanName, description: cleanText(description, 1000),
+      startDate, endDate, pointsPerVisit: ppv, rewards: list, active: true,
+      createdBy: req.auth.uid, createdAt: FieldValue.serverTimestamp(),
+    });
+    audit(tx, masjidId, req.auth.uid, 'createKempen', kRef.id);
+  });
+  return { kempenId: kRef.id };
+});
+
+exports.setKempenActive = onCall(async (req) => {
+  const { kempenId, active } = req.data || {};
+  requireString(kempenId, 'kempenId');
+  const ref = db.collection('kempen').doc(kempenId);
+  const k = await ref.get();
+  if (!k.exists) throw new HttpsError('not-found', 'Kempen tiada.');
+  requireRole(req.auth, k.data().masjidId, ['setiausaha']);
+  await ref.update({ active: !!active });
+  return { ok: true };
+});
+
+// AJK buka sesi kehadiran: kod baharu sah selama 3 jam (dipapar sebagai QR di masjid)
+exports.openKempenSession = onCall(async (req) => {
+  const { kempenId } = req.data || {};
+  requireString(kempenId, 'kempenId');
+  const k = await db.collection('kempen').doc(kempenId).get();
+  if (!k.exists || !k.data().active) throw new HttpsError('failed-precondition', 'Kempen tidak aktif.');
+  requireRole(req.auth, k.data().masjidId, ['setiausaha', 'pengerusi', 'bendahari', 'penolong_bendahari']);
+  const code = newId() + newId();
+  const expiresAt = new Date(Date.now() + 3 * 60 * 60 * 1000);
+  await db.collection('kempenSesi').doc(kempenId).set({
+    masjidId: k.data().masjidId, code, expiresAt, openedBy: req.auth.uid, openedAt: FieldValue.serverTimestamp(),
+  });
+  return { code, expiresAt: expiresAt.toISOString() };
+});
+
+// AK imbas QR sesi untuk anak: sekali bagi setiap anak setiap sesi
+exports.recordAttendance = onCall(async (req) => {
+  const { kempenId, code, childId } = req.data || {};
+  requireString(kempenId, 'kempenId');
+  requireString(code, 'Kod');
+  requireString(childId, 'Anak');
+  const kRef = db.collection('kempen').doc(kempenId);
+  const uid = req.auth?.uid;
+
+  let points;
+  await db.runTransaction(async (tx) => {
+    const k = await tx.get(kRef);
+    if (!k.exists || !k.data().active) throw new HttpsError('failed-precondition', 'Kempen tidak aktif.');
+    const kd = k.data();
+    requireKariah(req.auth, kd.masjidId);
+    const [sesi, ak] = await Promise.all([
+      tx.get(db.collection('kempenSesi').doc(kempenId)),
+      tx.get(db.collection('ahliKariah').doc(`${kd.masjidId}_${uid}`)),
+    ]);
+    if (!sesi.exists || sesi.data().code !== code || sesi.data().expiresAt.toDate() < new Date()) {
+      throw new HttpsError('failed-precondition', 'Kod QR sudah tamat atau tidak sah. Imbas QR terkini di masjid.');
+    }
+    const child = (ak.data()?.children || []).find((c) => c.id === childId);
+    if (!child) throw new HttpsError('invalid-argument', 'Anak tidak dijumpai dalam profil anda.');
+    const hRef = db.collection('kehadiran').doc(`${kempenId}_${code}_${uid}_${childId}`);
+    const mRef = db.collection('mata').doc(`${kempenId}_${uid}_${childId}`);
+    const [h, m] = await Promise.all([tx.get(hRef), tx.get(mRef)]);
+    if (h.exists) throw new HttpsError('already-exists', `${child.name} sudah direkod untuk sesi ini.`);
+    points = (m.data()?.points || 0) + kd.pointsPerVisit;
+    tx.set(hRef, { masjidId: kd.masjidId, kempenId, uid, childId, childName: child.name, at: FieldValue.serverTimestamp() });
+    tx.set(mRef, {
+      masjidId: kd.masjidId, kempenId, uid, childId, childName: child.name,
+      points, visits: (m.data()?.visits || 0) + 1, updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+  });
+  return { points };
+});
+
+// AK mohon tebus ganjaran: mata ditolak serta-merta, AJK serahkan atau batalkan
+exports.requestRedeem = onCall(async (req) => {
+  const { kempenId, childId, rewardId } = req.data || {};
+  requireString(kempenId, 'kempenId');
+  requireString(childId, 'Anak');
+  requireString(rewardId, 'Ganjaran');
+  const uid = req.auth?.uid;
+  const kRef = db.collection('kempen').doc(kempenId);
+  const mRef = db.collection('mata').doc(`${kempenId}_${uid}_${childId}`);
+  const tRef = db.collection('tebusan').doc();
+
+  await db.runTransaction(async (tx) => {
+    const [k, m] = await Promise.all([tx.get(kRef), tx.get(mRef)]);
+    if (!k.exists) throw new HttpsError('not-found', 'Kempen tiada.');
+    requireKariah(req.auth, k.data().masjidId);
+    const reward = (k.data().rewards || []).find((r) => r.id === rewardId);
+    if (!reward) throw new HttpsError('invalid-argument', 'Ganjaran tidak sah.');
+    const have = m.data()?.points || 0;
+    if (have < reward.points) throw new HttpsError('failed-precondition', `Mata tidak cukup. Perlu ${reward.points}, ada ${have}.`);
+    tx.update(mRef, { points: have - reward.points, updatedAt: FieldValue.serverTimestamp() });
+    tx.set(tRef, {
+      masjidId: k.data().masjidId, kempenId, kempenName: k.data().name, uid, childId, childName: m.data().childName,
+      rewardId, rewardName: reward.name, points: reward.points, status: 'menunggu', createdAt: FieldValue.serverTimestamp(),
+    });
+  });
+  return { tebusanId: tRef.id };
+});
+
+exports.resolveRedeem = onCall(async (req) => {
+  const { tebusanId, give } = req.data || {};
+  requireString(tebusanId, 'tebusanId');
+  const tRef = db.collection('tebusan').doc(tebusanId);
+  await db.runTransaction(async (tx) => {
+    const t = await tx.get(tRef);
+    if (!t.exists) throw new HttpsError('not-found', 'Rekod tebusan tiada.');
+    const d = t.data();
+    requireRole(req.auth, d.masjidId, ['setiausaha', 'bendahari']);
+    if (d.status !== 'menunggu') throw new HttpsError('failed-precondition', 'Tebusan ini sudah diproses.');
+    const mRef = db.collection('mata').doc(`${d.kempenId}_${d.uid}_${d.childId}`);
+    const m = await tx.get(mRef);
+    if (!give) tx.update(mRef, { points: (m.data()?.points || 0) + d.points, updatedAt: FieldValue.serverTimestamp() });
+    tx.update(tRef, { status: give ? 'diserahkan' : 'dibatalkan', resolvedBy: req.auth.uid, resolvedAt: FieldValue.serverTimestamp() });
+    audit(tx, d.masjidId, req.auth.uid, give ? 'giveRedeem' : 'cancelRedeem', tebusanId);
+  });
+  return { ok: true };
+});
+
+// ---------- Tetapan untuk AK ----------
+
+// Bendahari muat naik gambar QR DuitNow sesuatu tabung (masjids/{id}/qr/...)
+exports.setFundQr = onCall(async (req) => {
+  const { fundId, path } = req.data || {};
+  requireString(fundId, 'fundId');
+  const ref = db.collection('funds').doc(fundId);
+  const f = await ref.get();
+  if (!f.exists) throw new HttpsError('not-found', 'Dana tiada.');
+  requireRole(req.auth, f.data().masjidId, FUND_MANAGERS);
+  let qrUrl = null;
+  if (path) qrUrl = await getDownloadURL(await checkUpload(path, `masjids/${f.data().masjidId}/qr/`, /^image\/(png|jpeg|webp)$/));
+  await ref.update({ qrUrl, qrPath: path || null });
+  return { qrUrl };
+});
+
+// Setiausaha tetapkan yuran khairat tahunan dan alamat masjid
+exports.updateMasjidProfile = onCall(async (req) => {
+  const { masjidId, khairatFeeSen, address } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireRole(req.auth, masjidId, ['setiausaha']);
+  const patch = { updatedAt: FieldValue.serverTimestamp() };
+  if (khairatFeeSen !== undefined) {
+    if (!Number.isInteger(khairatFeeSen) || khairatFeeSen < 0) throw new HttpsError('invalid-argument', 'Yuran khairat tidak sah.');
+    patch.khairatFeeSen = khairatFeeSen;
+  }
+  if (address !== undefined) patch.address = cleanText(address, 300);
+  await db.collection('masjids').doc(masjidId).update(patch);
+  return { ok: true };
 });

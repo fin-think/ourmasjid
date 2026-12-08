@@ -1,7 +1,8 @@
 rules_version = '2';
 
-// OurMasjid — security rules (Fasa pilot)
-// Prinsip: pelayar hanya MEMBACA. Semua tulisan melalui Cloud Functions (Admin SDK melangkau rules).
+// OurMasjid — security rules
+// Prinsip: pelayar hanya MEMBACA. Semua tulisan melalui Cloud Functions (Admin SDK melangkau rules),
+// kecuali pengguna boleh ubah nama/telefon dalam users/{uid} sendiri.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -9,7 +10,7 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function isAdmin() { return signedIn() && request.auth.token.admin == true; }
 
-    // Peranan pengguna di masjid ini, atau null
+    // Peranan AJK di masjid ini (claims m), atau null
     function roleAt(masjidId) {
       return signedIn() && request.auth.token.m is map && masjidId in request.auth.token.m
         ? request.auth.token.m[masjidId] : null;
@@ -17,7 +18,12 @@ service cloud.firestore {
     function isAjk(masjidId) {
       return roleAt(masjidId) in ['setiausaha', 'pengerusi', 'bendahari', 'penolong_bendahari', 'pemeriksa'];
     }
-    function isMember(masjidId) { return roleAt(masjidId) != null; }
+    // Ahli kariah masjid ini (claims k)
+    function isKariah(masjidId) {
+      return signedIn() && request.auth.token.k is map && masjidId in request.auth.token.k;
+    }
+    function isMember(masjidId) { return roleAt(masjidId) != null || isKariah(masjidId); }
+    function isOwner() { return signedIn() && resource.data.uid == request.auth.uid; }
 
     // Pegawai Majlis Agama bagi masjid ini
     function isCouncilOf(masjidId) {
@@ -35,14 +41,20 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Nama, logo dan alamat masjid ialah maklumat awam (halaman daftar ahli kariah)
     match /masjids/{masjidId} {
-      allow read: if isMember(masjidId) || isCouncilOf(masjidId) || isAdmin();
+      allow get: if true;
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /masjidStats/{masjidId} {
+      allow get: if isMember(masjidId) || isCouncilOf(masjidId) || isAdmin();
       allow write: if false;
     }
 
     match /users/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
-      // Pengguna boleh ubah nama dan telefon sendiri sahaja
       allow update: if signedIn() && request.auth.uid == uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone']);
       allow create, delete: if false;
@@ -56,9 +68,10 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Ahli kariah melihat dana awam dan dana khairat (untuk bayar yuran)
     match /funds/{fundId} {
       allow read: if canReadFinance(resource.data.masjidId)
-        || (isMember(resource.data.masjidId) && resource.data.public == true);
+        || (isKariah(resource.data.masjidId) && (resource.data.public == true || resource.data.type == 'khairat'));
       allow write: if false;
     }
 
@@ -89,6 +102,56 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ---------- Portal Ahli Kariah ----------
+    // Dokumen milik AK: pemilik dan AJK masjid itu boleh baca
+
+    match /ahliKariah/{id} {
+      allow read: if isOwner() || isAjk(resource.data.masjidId) || isAdmin();
+      allow write: if false;
+    }
+
+    match /khairat/{id} {
+      allow read: if isOwner() || isAjk(resource.data.masjidId) || isAdmin();
+      allow write: if false;
+    }
+
+    match /donations/{id} {
+      allow read: if isOwner() || isAjk(resource.data.masjidId) || isAdmin();
+      allow write: if false;
+    }
+
+    // Aduan mengandungi butiran bank: hanya pemohon dan AJK
+    match /aduan/{id} {
+      allow read: if isOwner() || isAjk(resource.data.masjidId) || isAdmin();
+      allow write: if false;
+    }
+
+    match /kempen/{id} {
+      allow read: if isMember(resource.data.masjidId) || isAdmin();
+      allow write: if false;
+    }
+
+    // Kod sesi QR: AJK sahaja, supaya tidak boleh disalin dari pelayar
+    match /kempenSesi/{kempenId} {
+      allow read: if isAjk(resource.data.masjidId) || isAdmin();
+      allow write: if false;
+    }
+
+    match /mata/{id} {
+      allow read: if isOwner() || isAjk(resource.data.masjidId) || isAdmin();
+      allow write: if false;
+    }
+
+    match /tebusan/{id} {
+      allow read: if isOwner() || isAjk(resource.data.masjidId) || isAdmin();
+      allow write: if false;
+    }
+
+    match /kehadiran/{id} {
+      allow read: if isAjk(resource.data.masjidId) || isAdmin();
+      allow write: if false;
+    }
+
     match /stateRules/{state} {
       allow read: if signedIn();
       allow write: if false;
@@ -99,7 +162,6 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Selain di atas: ditolak
     match /{document=**} {
       allow read, write: if false;
     }

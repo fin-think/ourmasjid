@@ -4,6 +4,8 @@ import { ref, uploadBytes } from 'firebase/storage';
 import { call, db, storage } from '../lib/firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import MasjidLogo from '../components/MasjidLogo.jsx';
+import QRCode from 'qrcode';
+import { rm, toSen } from '../lib/format.js';
 
 const MAX_PX = 512;
 
@@ -68,6 +70,7 @@ export default function ProfilMasjid() {
   }
 
   const shownUrl = preview?.url || masjid?.logoUrl;
+  const joinUrl = `${window.location.origin}/kariah/daftar/${masjidId}`;
 
   return (
     <div className="max-w-3xl">
@@ -104,6 +107,62 @@ export default function ProfilMasjid() {
           </div>
         </div>
       </div>
+
+      <JoinLink url={joinUrl} name={masjid?.name} />
+      {masjid && <Settings key={masjid.khairatFeeSen ?? 'x'} masjidId={masjidId} masjid={masjid} />}
     </div>
+  );
+}
+
+// Pautan dan QR daftar ahli kariah untuk ditampal di masjid atau dikongsi di WhatsApp
+function JoinLink({ url, name }) {
+  const [img, setImg] = useState(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { QRCode.toDataURL(url, { width: 640, margin: 2, color: { dark: '#1B2B24', light: '#FFFFFF' } }).then(setImg); }, [url]);
+  const text = `Daftar sebagai ahli kariah ${name || 'masjid'} di sini: ${url}`;
+
+  return (
+    <div className="mt-5 bg-white border border-garis rounded-2xl p-4 md:p-6 flex flex-wrap items-center gap-6">
+      {img && <img src={img} alt="QR daftar ahli kariah" className="w-40 h-40 border border-garis rounded-xl" />}
+      <div className="min-w-0 flex-1" style={{ flexBasis: 240 }}>
+        <div className="text-lg font-extrabold">Daftar ahli kariah</div>
+        <p className="text-sm text-kelabu mt-1">Tampal QR ini di masjid atau kongsi pautan. Jemaah yang daftar terus menjadi ahli kariah.</p>
+        <div className="text-sm font-bold mt-2 break-all">{url}</div>
+        <div className="flex flex-wrap gap-2 mt-3">
+          <button onClick={async () => { try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* abaikan */ } }}
+            className="min-h-11 px-4 rounded-xl border border-[#CFC8B6] font-bold">{copied ? 'Disalin' : 'Salin pautan'}</button>
+          <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" className="min-h-11 px-4 rounded-xl bg-hijau text-white font-bold flex items-center">Kongsi di WhatsApp</a>
+          {img && <a href={img} download={`QR daftar ${name || 'masjid'}.png`} className="min-h-11 px-4 rounded-xl border border-[#CFC8B6] font-bold flex items-center">Muat turun QR</a>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Settings({ masjidId, masjid }) {
+  const [fee, setFee] = useState(masjid.khairatFeeSen ? String(masjid.khairatFeeSen / 100) : '');
+  const [address, setAddress] = useState(masjid.address || '');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function save(e) {
+    e.preventDefault();
+    const sen = fee.trim() === '' ? 0 : toSen(fee);
+    if (sen === null) return setMsg('Yuran tidak sah. Contoh: 60');
+    setBusy(true); setMsg('');
+    try { await call('updateMasjidProfile', { masjidId, khairatFeeSen: sen, address }); setMsg(`Disimpan. Yuran khairat ${rm(sen)} setahun.`); }
+    catch (err) { setMsg(err.message || 'Gagal menyimpan.'); }
+    finally { setBusy(false); }
+  }
+
+  const input = 'mt-1 w-full min-h-11 border border-[#CFC8B6] rounded-lg px-3 bg-white';
+  return (
+    <form onSubmit={save} className="mt-5 bg-white border border-garis rounded-2xl p-4 md:p-6 grid gap-3 max-w-xl">
+      <div className="text-lg font-extrabold">Maklumat untuk ahli kariah</div>
+      <label className="text-sm font-bold">Yuran khairat kematian setahun (RM)<input inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} className={input} /></label>
+      <label className="text-sm font-bold">Alamat masjid<input value={address} onChange={(e) => setAddress(e.target.value)} className={input} /></label>
+      {msg && <p className="text-sm font-bold">{msg}</p>}
+      <button disabled={busy} className="justify-self-start min-h-11 px-5 rounded-xl bg-hijau text-white font-extrabold disabled:opacity-60">{busy ? 'Menyimpan…' : 'Simpan'}</button>
+    </form>
   );
 }

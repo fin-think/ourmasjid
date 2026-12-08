@@ -7,6 +7,15 @@ service firebase.storage {
       return request.auth != null && request.auth.token.m is map && masjidId in request.auth.token.m
         ? request.auth.token.m[masjidId] : null;
     }
+    function isAjk(masjidId) {
+      return roleAt(masjidId) in ['setiausaha', 'pengerusi', 'bendahari', 'penolong_bendahari', 'pemeriksa'];
+    }
+    function isKariah(masjidId) {
+      return request.auth != null && request.auth.token.k is map && masjidId in request.auth.token.k;
+    }
+    function isImage(maxMb) {
+      return request.resource.size < maxMb * 1024 * 1024 && request.resource.contentType.matches('image/(png|jpeg|webp)');
+    }
 
     match /masjids/{masjidId}/vouchers/{file} {
       allow read: if roleAt(masjidId) in ['setiausaha', 'pengerusi', 'bendahari', 'penolong_bendahari', 'pemeriksa'];
@@ -23,6 +32,36 @@ service firebase.storage {
       allow create: if roleAt(masjidId) == 'setiausaha'
         && request.resource.size < 1024 * 1024
         && request.resource.contentType.matches('image/(png|jpeg|webp)');
+      allow update, delete: if false;
+    }
+
+    // QR DuitNow tabung: awam; Bendahari muat naik
+    match /masjids/{masjidId}/qr/{file} {
+      allow read: if true;
+      allow create: if roleAt(masjidId) == 'bendahari' && isImage(1);
+      allow update, delete: if false;
+    }
+
+    // Resit derma ahli kariah: pemilik dan AJK
+    match /masjids/{masjidId}/derma/{uid}/{file} {
+      allow read: if (request.auth != null && request.auth.uid == uid) || isAjk(masjidId);
+      allow create: if request.auth != null && request.auth.uid == uid && isKariah(masjidId)
+        && request.resource.size < 5 * 1024 * 1024
+        && (request.resource.contentType.matches('image/(png|jpeg|webp)') || request.resource.contentType == 'application/pdf');
+      allow update, delete: if false;
+    }
+
+    // Gambar aduan prihatin: pemohon dan AJK sahaja
+    match /masjids/{masjidId}/aduan/{uid}/{file} {
+      allow read: if (request.auth != null && request.auth.uid == uid) || isAjk(masjidId);
+      allow create: if request.auth != null && request.auth.uid == uid && isKariah(masjidId) && isImage(5);
+      allow update, delete: if false;
+    }
+
+    // Gambar bukti penyerahan bantuan: dipapar kepada semua ahli kariah
+    match /masjids/{masjidId}/bukti/{file} {
+      allow read: if true;
+      allow create: if roleAt(masjidId) in ['setiausaha', 'pengerusi'] && isImage(2);
       allow update, delete: if false;
     }
 

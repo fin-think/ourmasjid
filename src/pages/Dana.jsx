@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { collection, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { call, db } from '../lib/firebase.js';
+import { uploadFile } from '../lib/image.js';
 import { useAuth } from '../lib/auth.jsx';
 import { rm, toSen } from '../lib/format.js';
 
@@ -76,7 +77,7 @@ export default function Dana() {
                     {canManage && (
                       <td className="p-3 whitespace-nowrap max-md:-ml-2">
                         <button onClick={() => setPanel({ mode: 'edit', fund: f })} className="text-hijau font-bold min-h-10 px-2">Edit</button>
-                        {!f.openingSet && f.active && (
+                        {!f.openingSet && f.active && !['bantuan', 'kempen'].includes(f.type) && (
                           <button onClick={() => setPanel({ mode: 'opening', fund: f })} className="text-[#8A5A10] font-bold min-h-10 px-2">Baki awal</button>
                         )}
                       </td>
@@ -184,12 +185,46 @@ function EditForm({ fund, onSubmit, onCancel }) {
       <Check checked={f.isPublic} onChange={(v) => setF({ ...f, isPublic: v })}><b>Papar kepada ahli kariah</b></Check>
       <Check checked={f.tpri} onChange={(v) => setF({ ...f, tpri: v })}><b>TPRI (LHDN)</b></Check>
       <label className="text-sm font-bold">Label QR DuitNow<input value={f.qrLabel} onChange={(e) => setF({ ...f, qrLabel: e.target.value })} className={input} /></label>
+      <FundQr fund={fund} />
       <Check checked={f.active} onChange={(v) => setF({ ...f, active: v })}><b>Aktif</b>. Dana hanya boleh dinyahaktif bila bakinya RM0.</Check>
       <div className="flex gap-2">
         <button disabled={busy} className="flex-1 min-h-12 rounded-xl bg-hijau text-white font-extrabold disabled:opacity-60">{busy ? 'Menyimpan…' : 'Simpan'}</button>
         <button type="button" onClick={onCancel} className="min-h-12 px-4 rounded-xl border border-[#CFC8B6] font-bold">Batal</button>
       </div>
     </form>
+  );
+}
+
+// Gambar QR DuitNow tabung (dari app bank masjid), dipapar kepada ahli kariah di skrin derma
+function FundQr({ fund }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  async function pick(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return setMsg('Pilih gambar PNG, JPG atau WebP.');
+    setBusy(true); setMsg('');
+    try {
+      const path = await uploadFile(`masjids/${fund.masjidId}/qr`, file, { maxPx: 1024, keepPng: true });
+      await call('setFundQr', { fundId: fund.id, path });
+      setMsg('QR disimpan. Tekan Batal untuk tutup borang jika tiada perubahan lain.');
+    } catch (err) { setMsg(err.message || 'Gagal memuat naik QR.'); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="text-sm grid gap-2">
+      <div className="font-bold">QR DuitNow tabung</div>
+      {fund.qrUrl && <img src={fund.qrUrl} alt={`QR ${fund.name}`} className="w-32 h-32 object-contain border border-garis rounded-lg bg-white" />}
+      <label className="justify-self-start min-h-11 px-4 rounded-lg border border-[#CFC8B6] font-bold flex items-center cursor-pointer">
+        {busy ? 'Memuat naik…' : fund.qrUrl ? 'Tukar gambar QR' : 'Muat naik gambar QR'}
+        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={pick} disabled={busy} className="hidden" />
+      </label>
+      <span className="text-kelabu">Simpan QR dari app bank masjid sebagai gambar. Ahli kariah imbas QR ini untuk berinfaq.</span>
+      {msg && <span className="font-bold">{msg}</span>}
+    </div>
   );
 }
 

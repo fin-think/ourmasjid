@@ -17,6 +17,10 @@ const MENU = [
   { to: '/laporan', label: 'Laporan' },
   { to: '/ajk', label: 'Pengurusan AJK', short: 'AJK', roles: ['setiausaha'] },
   { to: '/profil', label: 'Profil masjid', short: 'Profil', roles: ['setiausaha'] },
+  { to: '/derma', label: 'Derma kariah', short: 'Derma' },
+  { to: '/ahli', label: 'Ahli kariah', short: 'Ahli' },
+  { to: '/aduan', label: 'Aduan prihatin', short: 'Aduan' },
+  { to: '/kempen', label: 'Kempen', short: 'Kempen' },
 ];
 
 export default function Layout() {
@@ -34,7 +38,7 @@ export default function Layout() {
   const current = items.find((m) => (m.to === '/' ? location.pathname === '/' : location.pathname.startsWith(m.to)));
 
   // Telefon: 4 menu utama ikut keutamaan, selebihnya dalam panel Lagi
-  const PRIORITY = ['/', '/baucar', '/kutipan', '/laporan', '/dana', '/ajk', '/buku-tunai', '/penyesuaian', '/profil'];
+  const PRIORITY = ['/', '/baucar', '/kutipan', '/laporan', '/dana', '/ajk', '/buku-tunai', '/penyesuaian', '/derma', '/aduan', '/ahli', '/kempen', '/profil'];
   const ordered = PRIORITY.map((to) => items.find((m) => m.to === to)).filter(Boolean);
   const primary = ordered.slice(0, 4);
   const more = ordered.slice(4);
@@ -140,6 +144,10 @@ const ICONS = {
   '/buku-tunai': <><path d="M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3z" /><path d="M8 8h6M8 12h6" /></>,
   '/penyesuaian': <><path d="M4 7h13l-3-3M20 17H7l3 3" /></>,
   '/profil': <><path d="M4 21V10l8-6 8 6v11" /><path d="M10 21v-5h4v5M12 4V2" /></>,
+  '/derma': <><path d="M12 21s-7-4.5-9.5-9A5.5 5.5 0 0 1 12 6a5.5 5.5 0 0 1 9.5 6c-2.5 4.5-9.5 9-9.5 9z" /></>,
+  '/ahli': <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>,
+  '/aduan': <><path d="M4 5h16v11H9l-5 4z" /><path d="M9 10h6" /></>,
+  '/kempen': <><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z" /></>,
   lagi: <><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></>,
 };
 

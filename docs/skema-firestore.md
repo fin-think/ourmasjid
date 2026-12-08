@@ -125,5 +125,26 @@ Had kuasa baucar, bilangan saksi buka peti, tarikh akhir laporan, nama jawatan. 
 ### `auditLog/{logId}`
 masjidId, uid, action, target, at. Ditulis oleh Functions sahaja.
 
-### Fasa 2 (Ahli Kariah) — dirancang
-`aduan`, `kempen`, `kehadiran`, `mata`, `khairatMembers`. Skema diperincikan semasa Fasa 2.
+### Portal Ahli Kariah (AK)
+
+Token AK membawa `k: { <masjidId>: true }` (berasingan daripada peranan AJK dalam `m`). Daftar melalui `/kariah/daftar/{masjidId}`, terus aktif.
+
+| Koleksi | Id | Medan utama | Siapa baca |
+| --- | --- | --- | --- |
+| `ahliKariah` | `{masjidId}_{uid}` | memberNo (`AK-000001`), name, phone, email, children[{id,name,birthYear}], status, joinedAt | pemilik, AJK |
+| `khairat` | `{masjidId}_{uid}` | family[{name,hubungan,birthYear}], paidYears[] | pemilik, AJK |
+| `donations` | auto | uid, name, memberNo, fundId, fundName, amountSen, date, receiptPath, note, khairatYear, status (`menunggu`/`disahkan`/`ditolak`), collectionId | pemilik, AJK |
+| `aduan` | auto | uid, reporterName, forSelf, beneficiaryName, phone, jenis, kekerapan, butiran, photoPaths, bank{holder,bank,account}, status (`baharu`/`lawatan`/`lulus`/`ditolak`/`selesai`), fundId, targetSen, exemptAttendance | pemohon, AJK |
+| `kempen` | auto | fundId, name, description, startDate, endDate, pointsPerVisit, rewards[{id,name,points}], active | ahli masjid |
+| `kempenSesi` | `{kempenId}` | code, expiresAt (3 jam) | AJK sahaja |
+| `kehadiran` | `{kempenId}_{code}_{uid}_{childId}` | satu rekod setiap anak setiap sesi | AJK |
+| `mata` | `{kempenId}_{uid}_{childId}` | points, visits, childName | pemilik, AJK |
+| `tebusan` | auto | rewardName, points, childName, status (`menunggu`/`diserahkan`/`dibatalkan`) | pemilik, AJK |
+| `masjidStats` | `{masjidId}` | months{`YYYY-MM`: {inSen, outSen}} dikemas kini oleh kutipan dan baucar | ahli masjid |
+
+Tambahan pada koleksi sedia ada:
+- `masjids`: logoUrl, khairatFeeSen, address, kariahSeq. Boleh dibaca sesiapa (halaman daftar).
+- `funds`: raisedSen (jumlah terkumpul), qrUrl/qrPath (QR DuitNow); dana `bantuan` dan `kempen` membawa aduanId/kempenId, targetSen, summary; bantuan selesai membawa completedAt, reportNote, proofUrls.
+- `collections`: donationId bila datang daripada derma AK yang disahkan.
+
+Storage: `masjids/{id}/logo`, `qr`, `bukti` (awam); `derma/{uid}`, `aduan/{uid}` (pemilik dan AJK).

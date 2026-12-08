@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './lib/auth.jsx';
 import { firebaseReady } from './lib/firebase.js';
 import Layout from './components/Layout.jsx';
@@ -11,9 +11,22 @@ import Laporan from './pages/Laporan.jsx';
 import Kutipan from './pages/Kutipan.jsx';
 import Dana from './pages/Dana.jsx';
 import ProfilMasjid from './pages/ProfilMasjid.jsx';
+import KariahApp from './kariah/KariahApp.jsx';
+import DermaKariah from './pages/DermaKariah.jsx';
+import AhliKariah from './pages/AhliKariah.jsx';
+import AduanAjk from './pages/AduanAjk.jsx';
+import KempenAjk from './pages/KempenAjk.jsx';
 
 export default function App() {
-  const { loading, user, role } = useAuth();
+  const { pathname } = useLocation();
+  if (pathname === '/kariah' || pathname.startsWith('/kariah/')) {
+    return firebaseReady ? <Routes><Route path="/kariah/*" element={<KariahApp />} /></Routes> : null;
+  }
+  return <AjkApp />;
+}
+
+function AjkApp() {
+  const { loading, user, role, kariah } = useAuth();
 
   if (!firebaseReady) {
     return (
@@ -30,6 +43,7 @@ export default function App() {
       <div className="max-w-xl mx-auto p-10">
         <h1 className="text-2xl font-extrabold">Akaun belum ada peranan</h1>
         <p className="mt-3 text-kelabu">Minta Setiausaha masjid menjemput akaun anda, kemudian log masuk semula.</p>
+        {Object.keys(kariah || {}).length > 0 && <a href="/kariah" className="inline-block mt-4 font-bold text-hijau underline">Buka Portal Ahli Kariah</a>}
       </div>
     );
   }
@@ -46,6 +60,10 @@ export default function App() {
         <Route path="laporan" element={<Laporan />} />
         <Route path="ajk" element={<PengurusanAjk />} />
         <Route path="profil" element={<ProfilMasjid />} />
+        <Route path="derma" element={<DermaKariah />} />
+        <Route path="ahli" element={<AhliKariah />} />
+        <Route path="aduan" element={<AduanAjk />} />
+        <Route path="kempen" element={<KempenAjk />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Route>
     </Routes>
