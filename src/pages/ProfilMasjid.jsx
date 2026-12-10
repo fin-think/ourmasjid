@@ -116,9 +116,11 @@ export default function ProfilMasjid() {
 }
 
 // QR daftar ahli kariah: dicetak sebagai poster di masjid atau dimuat naik ke Facebook.
-// Jemaah imbas QR dengan kamera telefon dan terus mendaftar; tiada pautan perlu dikongsi.
+// Pautan juga boleh dikongsi dalam group WhatsApp masjid.
 function JoinLink({ url, name, logoUrl }) {
   const [img, setImg] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const text = `Assalamualaikum. Daftar sebagai ahli kariah ${name || 'masjid'} di sini: ${url}`;
   useEffect(() => { QRCode.toDataURL(url, { width: 900, margin: 2, color: { dark: '#1B2B24', light: '#FFFFFF' } }).then(setImg); }, [url]);
 
   function printPoster() {
@@ -148,9 +150,12 @@ p{font-size:15pt;margin:2mm 0;line-height:1.45}.s{font-size:12pt;color:#5A6B63;m
       {img && <img src={img} alt="QR daftar ahli kariah" className="w-44 h-44 border border-garis rounded-xl" />}
       <div className="min-w-0 flex-1" style={{ flexBasis: 240 }}>
         <div className="text-lg font-extrabold">QR daftar ahli kariah</div>
-        <p className="text-sm text-kelabu mt-1">Pamerkan QR ini di masjid (banner, poster, papan kenyataan) atau di Facebook masjid. Jemaah imbas dengan kamera telefon dan terus menjadi ahli kariah.</p>
+        <p className="text-sm text-kelabu mt-1">Pamerkan QR ini di masjid (banner, poster, papan kenyataan) atau di Facebook masjid, atau kongsi pautan dalam group WhatsApp masjid. Jemaah imbas QR atau tekan pautan dan terus menjadi ahli kariah.</p>
         <div className="flex flex-wrap gap-2 mt-3">
           <button onClick={printPoster} disabled={!img} className="min-h-11 px-4 rounded-xl bg-hijau text-white font-bold disabled:opacity-60">Cetak poster A4</button>
+          <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" className="min-h-11 px-4 rounded-xl border border-[#CFC8B6] font-bold flex items-center">Kongsi di WhatsApp</a>
+          <button onClick={async () => { try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* abaikan */ } }}
+            className="min-h-11 px-4 rounded-xl border border-[#CFC8B6] font-bold">{copied ? 'Disalin' : 'Salin pautan'}</button>
           {img && <a href={img} download={`QR daftar ${name || 'masjid'}.png`} className="min-h-11 px-4 rounded-xl border border-[#CFC8B6] font-bold flex items-center">Muat turun QR (untuk Facebook / banner)</a>}
         </div>
       </div>
