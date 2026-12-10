@@ -45,6 +45,7 @@ export function buildStatement(funds, entries, start) {
     const signed = e.direction === 'in' ? e.amountSen : -e.amountSen;
     if (e.date < start) r.openingSen += signed;
     else if (e.direction === 'in') r.inSen += e.amountSen;
+    else if (e.source === 'reversal') r.inSen -= e.amountSen; // batal derma: kurangkan terimaan
     else r.outSen += e.amountSen;
   });
   const list = Object.values(rows).sort((a, b) => a.name.localeCompare(b.name));

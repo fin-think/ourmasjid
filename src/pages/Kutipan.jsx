@@ -11,7 +11,7 @@ const KINDS = [
   { kind: 'bank', label: 'Pindahan bank', note: 'Derma terus ke akaun bank masjid.' },
   { kind: 'tunai', label: 'Tunai di kaunter', note: 'Derma tunai yang diberi resit.' },
 ];
-const KIND_LABEL = Object.fromEntries(KINDS.map((k) => [k.kind, k.label]));
+const KIND_LABEL = { ...Object.fromEntries(KINDS.map((k) => [k.kind, k.label])), online: 'Bayaran dalam talian (Billplz)' };
 const RECORD_ROLES = ['penolong_bendahari', 'bendahari'];
 
 // Tarikh hari ini dalam waktu Malaysia, 'YYYY-MM-DD'

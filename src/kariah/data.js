@@ -29,7 +29,12 @@ export const ymMyt = (d = new Date()) => new Date(d.getTime() + 8 * 3600 * 1000)
 export const yearMyt = () => Number(ymMyt().slice(0, 4));
 
 export const DONATION_STATUS = {
+  direkod: ['Diterima', 'bg-hijau-muda text-[#0B4A3A]'],
   menunggu: ['Menunggu semakan', 'bg-[#FFF4DC] text-[#8A5A10]'],
-  disahkan: ['Disahkan', 'bg-hijau-muda text-[#0B4A3A]'],
+  disahkan: ['Diterima', 'bg-hijau-muda text-[#0B4A3A]'],
   ditolak: ['Tidak dijumpai', 'bg-[#FBE6E0] text-[#9A3412]'],
+  dibatalkan: ['Dibatalkan', 'bg-[#FBE6E0] text-[#9A3412]'],
 };
+
+// Derma yang dikira (sudah masuk dana)
+export const isCounted = (d) => d.status === 'direkod' || d.status === 'disahkan';

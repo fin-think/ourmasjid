@@ -115,6 +115,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Bil Billplz AK: pemilik dan AJK. Kunci Billplz (masjidSecrets) tidak boleh dibaca langsung.
+    match /onlinePayments/{id} {
+      allow read: if isOwner() || isAjk(resource.data.masjidId) || isAdmin();
+      allow write: if false;
+    }
+
     match /donations/{id} {
       allow read: if isOwner() || isAjk(resource.data.masjidId) || isAdmin();
       allow write: if false;

@@ -16,6 +16,7 @@ import DermaKariah from './pages/DermaKariah.jsx';
 import AhliKariah from './pages/AhliKariah.jsx';
 import AduanAjk from './pages/AduanAjk.jsx';
 import KempenAjk from './pages/KempenAjk.jsx';
+import BayaranDalamTalian from './pages/BayaranDalamTalian.jsx';
 
 export default function App() {
   const { pathname } = useLocation();
@@ -64,6 +65,7 @@ function AjkApp() {
         <Route path="ahli" element={<AhliKariah />} />
         <Route path="aduan" element={<AduanAjk />} />
         <Route path="kempen" element={<KempenAjk />} />
+        <Route path="bayaran" element={<BayaranDalamTalian />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Route>
     </Routes>

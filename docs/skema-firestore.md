@@ -135,7 +135,9 @@ Token AK membawa `k: { <masjidId>: true }` (berasingan daripada peranan AJK dala
 | --- | --- | --- | --- |
 | `ahliKariah` | `{masjidId}_{uid}` | memberNo (`AK-000001`), name, phone, email, children[{id,name,birthYear}], status, joinedAt | pemilik, AJK |
 | `khairat` | `{masjidId}_{uid}` | family[{name,hubungan,birthYear}], paidYears[] | pemilik, AJK |
-| `donations` | auto | uid, name, memberNo, fundId, fundName, amountSen, date, receiptPath, note, khairatYear, status (`menunggu`/`disahkan`/`ditolak`), collectionId | pemilik, AJK |
+| `donations` | auto | uid, name, memberNo, fundId, fundName, amountSen, date, khairatYear, via (`qr`/`billplz`), status (`direkod`/`dibatalkan`; rekod lama `menunggu`/`disahkan`/`ditolak`), collectionId, ledgerId | pemilik, AJK |
+| `onlinePayments` | auto | bil Billplz: fundId, amountSen, khairatYear, billId, url, status (`menunggu`/`berjaya`/`gagal`/`semak`), donationId | pemilik, AJK |
+| `masjidSecrets` | `{masjidId}` | billplz {apiKey, collectionId, xSignatureKey, sandbox}; tidak boleh dibaca pelayar | Functions sahaja |
 | `aduan` | auto | uid, reporterName, forSelf, beneficiaryName, phone, jenis, kekerapan, butiran, photoPaths, bank{holder,bank,account}, status (`baharu`/`lawatan`/`lulus`/`ditolak`/`selesai`), fundId, targetSen, exemptAttendance | pemohon, AJK |
 | `kempen` | auto | fundId, name, description, startDate, endDate, pointsPerVisit, rewards[{id,name,points}], active | ahli masjid |
 | `kempenSesi` | `{kempenId}` | code, expiresAt (3 jam) | AJK sahaja |
@@ -145,8 +147,10 @@ Token AK membawa `k: { <masjidId>: true }` (berasingan daripada peranan AJK dala
 | `masjidStats` | `{masjidId}` | months{`YYYY-MM`: {inSen, outSen}} dikemas kini oleh kutipan dan baucar | ahli masjid |
 
 Tambahan pada koleksi sedia ada:
-- `masjids`: logoUrl, khairatFeeSen, address, kariahSeq. Boleh dibaca sesiapa (halaman daftar).
+- `masjids`: logoUrl, khairatFeeSen, address, kariahSeq, billplzEnabled, billplzSandbox, billplzCollectionTitle. Boleh dibaca sesiapa (halaman daftar).
 - `funds`: raisedSen (jumlah terkumpul), qrUrl/qrPath (QR DuitNow); dana `bantuan` dan `kempen` membawa aduanId/kempenId, targetSen, summary; bantuan selesai membawa completedAt, reportNote, proofUrls.
 - `collections`: donationId bila datang daripada derma AK yang disahkan.
 
 Storage: `masjids/{id}/logo`, `qr`, `bukti` (awam); `derma/{uid}`, `aduan/{uid}` (pemilik dan AJK).
+
+**Derma AK:** "Saya dah derma kerana Allah S.W.T." terus direkod sebagai kutipan (`kind: 'qr'`). Bendahari boleh membatalkan dengan entri lejar `source: 'reversal'` (arah keluar) yang mengurangkan terimaan dalam laporan, bukan menambah belanja. Bayaran Billplz direkod oleh `billplzCallback` selepas X-Signature disahkan (`kind: 'online'`).

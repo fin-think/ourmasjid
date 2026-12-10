@@ -4,7 +4,7 @@ import { db } from '../lib/firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import { rm } from '../lib/format.js';
 import { useKariah, Card } from './context.jsx';
-import { useDoc, useList, publicFundsQuery, myDonationsQuery, ymMyt, yearMyt } from './data.js';
+import { useDoc, useList, publicFundsQuery, myDonationsQuery, ymMyt, yearMyt, isCounted } from './data.js';
 
 export default function Utama() {
   const { user } = useAuth();
@@ -18,7 +18,7 @@ export default function Utama() {
   const ym = ymMyt();
   const month = stats?.months?.[ym] || {};
   const year = yearMyt();
-  const myYear = donations.filter((d) => d.status === 'disahkan' && d.date?.toDate().getFullYear() === year);
+  const myYear = donations.filter((d) => isCounted(d) && d.date?.toDate().getFullYear() === year);
   const khairatPaid = (khairat?.paidYears || []).includes(year);
   const bantuan = funds.filter((f) => f.type === 'bantuan' && f.active && !f.completedAt);
   const selesai = funds.filter((f) => f.type === 'bantuan' && f.completedAt)

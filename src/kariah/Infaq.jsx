@@ -59,7 +59,7 @@ export default function Infaq() {
       </div>
 
       <div className="text-sm font-extrabold text-kelabu mt-3">REKOD DERMA SAYA</div>
-      {donations.length === 0 && <p className="text-kelabu text-[15px]">Belum ada rekod. Selepas berinfaq melalui QR, tekan "Saya dah derma" supaya masjid boleh sahkan.</p>}
+      {donations.length === 0 && <p className="text-kelabu text-[15px]">Belum ada rekod infaq.</p>}
       {donations.map((d) => {
         const [label, style] = DONATION_STATUS[d.status] || DONATION_STATUS.menunggu;
         return (
@@ -69,7 +69,7 @@ export default function Infaq() {
               <div className="font-extrabold whitespace-nowrap">{rm(d.amountSen)}</div>
             </div>
             <span className={`inline-block mt-2 text-xs font-bold rounded-lg px-2 py-1 ${style}`}>{label}</span>
-            {d.status === 'ditolak' && d.reason && <div className="text-sm text-kelabu mt-1">{d.reason}</div>}
+            {(d.status === 'ditolak' || d.status === 'dibatalkan') && d.reason && <div className="text-sm text-kelabu mt-1">{d.reason}</div>}
           </Card>
         );
       })}

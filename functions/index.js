@@ -1,7 +1,8 @@
 // OurMasjid — Cloud Functions (Fasa pilot)
 // Semua tulisan kewangan berlaku di sini, bukan di pelayar.
 
-const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
+const crypto = require('crypto');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const admin = require('firebase-admin');
 const { getStorage, getDownloadURL } = require('firebase-admin/storage');
@@ -77,14 +78,15 @@ function writeCollection(tx, { masjidId, fundRef, fund, kind, amountSen, when, s
     createdBy: uid, createdAt: FieldValue.serverTimestamp(),
   });
   tx.update(fundRef, { balanceSen: (fund.balanceSen || 0) + amountSen, raisedSen: FieldValue.increment(amountSen) });
-  tx.set(db.collection('ledgerEntries').doc(), {
+  const lRef = db.collection('ledgerEntries').doc();
+  tx.set(lRef, {
     masjidId, fundId: fundRef.id, date: when, direction: 'in', amountSen,
     source: 'collection', refId: cRef.id,
     description: description ? String(description).trim() : KIND_LABEL[kind],
     reversalOf: null, createdBy: uid, createdAt: FieldValue.serverTimestamp(),
   });
   statsInc(tx, masjidId, when, 'inSen', amountSen);
-  return cRef.id;
+  return { collectionId: cRef.id, ledgerId: lRef.id };
 }
 
 async function setMasjidClaim(uid, masjidId, role) {
@@ -484,7 +486,7 @@ exports.setOpeningBalance = onCall(async (req) => {
   return { ok: true };
 });
 
-const KIND_LABEL = { peti: 'Buka peti tabung', qr: 'QR DuitNow', bank: 'Pindahan bank', tunai: 'Tunai di kaunter' };
+const KIND_LABEL = { peti: 'Buka peti tabung', qr: 'QR DuitNow', bank: 'Pindahan bank', tunai: 'Tunai di kaunter', online: 'Bayaran dalam talian (Billplz)' };
 
 exports.recordCollection = onCall(async (req) => {
   const { masjidId, fundId, kind, amountSen, date, slipNo, receiptNo, witnessNames, description } = req.data || {};
@@ -507,10 +509,10 @@ exports.recordCollection = onCall(async (req) => {
     if (locks.some((l) => l.exists)) {
       throw new HttpsError('failed-precondition', 'Laporan tempoh ini sudah dihantar kepada Majlis Agama. Kutipan tidak boleh direkod pada tarikh itu.');
     }
-    collectionId = writeCollection(tx, {
+    ({ collectionId } = writeCollection(tx, {
       masjidId, fundRef, fund: fund.data(), kind, amountSen, when, slipNo, receiptNo,
       witnessNames: names, description, uid: req.auth.uid,
-    });
+    }));
     audit(tx, masjidId, req.auth.uid, 'recordCollection', collectionId);
   });
   return { collectionId };
@@ -559,6 +561,7 @@ exports.submitReport = onCall(async (req) => {
     const signed = d.direction === 'in' ? d.amountSen : -d.amountSen;
     if (d.date.toDate() < start) f.openingSen += signed;
     else if (d.direction === 'in') f.inSen += d.amountSen;
+    else if (d.source === 'reversal') f.inSen -= d.amountSen; // batal derma: kurangkan terimaan
     else f.outSen += d.amountSen;
   });
   const totals = { openingSen: 0, inSen: 0, outSen: 0, closingSen: 0 };
@@ -712,38 +715,106 @@ exports.saveKhairatFamily = onCall(async (req) => {
 
 // ---------- Derma: AK lapor "Saya dah derma", AJK sahkan ----------
 
-exports.submitDonation = onCall(async (req) => {
-  const { masjidId, fundId, amountSen, date, receiptPath, note, khairatYear } = req.data || {};
-  requireString(masjidId, 'masjidId');
-  requireKariah(req.auth, masjidId);
-  requireString(fundId, 'Dana');
-  requireSen(amountSen);
-  const when = parseMytDate(date);
-  const uid = req.auth.uid;
-
+// Semak tabung untuk derma AK; pulangkan data tabung
+async function donationFund(masjidId, fundId) {
   const fund = await db.collection('funds').doc(fundId).get();
   if (!fund.exists || fund.data().masjidId !== masjidId || !fund.data().active
     || !(fund.data().public || fund.data().type === 'khairat')) {
     throw new HttpsError('invalid-argument', 'Tabung tidak sah.');
   }
-  let year = null;
-  if (khairatYear !== undefined && khairatYear !== null) {
-    if (fund.data().type !== 'khairat' || !Number.isInteger(khairatYear) || khairatYear < 2000 || khairatYear > 2100) {
-      throw new HttpsError('invalid-argument', 'Tahun yuran khairat tidak sah.');
-    }
-    year = khairatYear;
-  }
-  if (receiptPath) await checkUpload(receiptPath, `masjids/${masjidId}/derma/${uid}/`, /^(image\/(png|jpeg|webp)|application\/pdf)$/);
+  return fund.data();
+}
 
-  const ak = await db.collection('ahliKariah').doc(`${masjidId}_${uid}`).get();
-  const ref = db.collection('donations').doc();
-  await ref.set({
-    masjidId, uid, name: ak.data()?.name || '', memberNo: ak.data()?.memberNo || '',
-    fundId, fundName: fund.data().name, amountSen, date: when,
-    receiptPath: receiptPath || null, note: cleanText(note, 300), khairatYear: year,
-    status: 'menunggu', createdAt: FieldValue.serverTimestamp(),
+function checkKhairatYear(fund, khairatYear) {
+  if (khairatYear === undefined || khairatYear === null) return null;
+  if (fund.type !== 'khairat' || !Number.isInteger(khairatYear) || khairatYear < 2000 || khairatYear > 2100) {
+    throw new HttpsError('invalid-argument', 'Tahun yuran khairat tidak sah.');
+  }
+  return khairatYear;
+}
+
+// Rekod derma AK terus sebagai kutipan (dalam transaksi yang sudah membaca dana)
+function writeDonation(tx, { masjidId, uid, ak, fundRef, fund, amountSen, khairatYear, kind, via, paymentId, by }) {
+  const when = new Date();
+  const dRef = db.collection('donations').doc();
+  const { collectionId, ledgerId } = writeCollection(tx, {
+    masjidId, fundRef, fund, kind, amountSen, when,
+    description: `Derma ${ak?.name || 'ahli kariah'} (${ak?.memberNo || ''})${khairatYear ? ` yuran khairat ${khairatYear}` : ''}`,
+    uid: by, donationId: dRef.id,
   });
-  return { donationId: ref.id };
+  tx.set(dRef, {
+    masjidId, uid, name: ak?.name || '', memberNo: ak?.memberNo || '',
+    fundId: fundRef.id, fundName: fund.name, amountSen, date: when, khairatYear: khairatYear || null,
+    via, paymentId: paymentId || null, collectionId, ledgerId,
+    status: 'direkod', createdAt: FieldValue.serverTimestamp(),
+  });
+  if (khairatYear) {
+    tx.set(db.collection('khairat').doc(`${masjidId}_${uid}`), {
+      masjidId, uid, paidYears: FieldValue.arrayUnion(khairatYear), updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+  }
+  return dRef.id;
+}
+
+// AK tekan "Saya dah derma kerana Allah S.W.T." selepas bayar melalui QR: terus direkod.
+// Bendahari boleh membatalkan jika tidak dijumpai dalam penyata bank (reverseDonation).
+exports.submitDonation = onCall(async (req) => {
+  const { masjidId, fundId, amountSen, khairatYear } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireKariah(req.auth, masjidId);
+  requireString(fundId, 'Tabung');
+  requireSen(amountSen);
+  if (amountSen > 10000000) throw new HttpsError('invalid-argument', 'Jumlah terlalu besar. Hubungi bendahari.');
+  const uid = req.auth.uid;
+  const fundData = await donationFund(masjidId, fundId);
+  const year = checkKhairatYear(fundData, khairatYear);
+  const fundRef = db.collection('funds').doc(fundId);
+  const akRef = db.collection('ahliKariah').doc(`${masjidId}_${uid}`);
+
+  let donationId;
+  await db.runTransaction(async (tx) => {
+    const [fund, ak] = await Promise.all([tx.get(fundRef), tx.get(akRef)]);
+    donationId = writeDonation(tx, {
+      masjidId, uid, ak: ak.data(), fundRef, fund: fund.data(), amountSen, khairatYear: year,
+      kind: 'qr', via: 'qr', by: uid,
+    });
+    audit(tx, masjidId, uid, 'submitDonation', donationId);
+  });
+  return { donationId };
+});
+
+// Bendahari batalkan derma AK yang tidak dijumpai dalam penyata bank: entri pembalikan, bukan padam
+exports.reverseDonation = onCall(async (req) => {
+  const { donationId, reason } = req.data || {};
+  requireString(donationId, 'donationId');
+  const dRef = db.collection('donations').doc(donationId);
+  await db.runTransaction(async (tx) => {
+    const dSnap = await tx.get(dRef);
+    if (!dSnap.exists) throw new HttpsError('not-found', 'Rekod derma tiada.');
+    const d = dSnap.data();
+    requireRole(req.auth, d.masjidId, ['bendahari']);
+    if (d.status !== 'direkod' && d.status !== 'disahkan') throw new HttpsError('failed-precondition', 'Derma ini tidak boleh dibatalkan.');
+    if (d.via === 'billplz') throw new HttpsError('failed-precondition', 'Bayaran Billplz disahkan oleh bank dan tidak dibatalkan di sini.');
+    const fundRef = db.collection('funds').doc(d.fundId);
+    const fund = await tx.get(fundRef);
+    const balance = fund.data()?.balanceSen || 0;
+    if (balance < d.amountSen) throw new HttpsError('failed-precondition', 'Baki dana tidak mencukupi untuk membatalkan derma ini.');
+    const now = new Date();
+    tx.update(fundRef, { balanceSen: balance - d.amountSen, raisedSen: FieldValue.increment(-d.amountSen) });
+    tx.set(db.collection('ledgerEntries').doc(), {
+      masjidId: d.masjidId, fundId: d.fundId, date: now, direction: 'out', amountSen: d.amountSen,
+      source: 'reversal', refId: donationId, reversalOf: d.ledgerId || null,
+      description: `Batal derma ${d.name} (${d.memberNo}): ${cleanText(reason, 200) || 'tidak dijumpai dalam penyata bank'}`,
+      createdBy: req.auth.uid, createdAt: FieldValue.serverTimestamp(),
+    });
+    statsInc(tx, d.masjidId, now, 'inSen', -d.amountSen);
+    tx.update(dRef, { status: 'dibatalkan', reason: cleanText(reason, 300) || 'Tidak dijumpai dalam penyata bank', reversedBy: req.auth.uid, reversedAt: FieldValue.serverTimestamp() });
+    if (d.khairatYear) {
+      tx.set(db.collection('khairat').doc(`${d.masjidId}_${d.uid}`), { paidYears: FieldValue.arrayRemove(d.khairatYear) }, { merge: true });
+    }
+    audit(tx, d.masjidId, req.auth.uid, 'reverseDonation', donationId);
+  });
+  return { ok: true };
 });
 
 // Bendahari / Penolong sahkan derma AK selepas semak penyata bank -> jadi kutipan
@@ -771,12 +842,12 @@ exports.verifyDonation = onCall(async (req) => {
     if (!fund.exists || !fund.data().active) throw new HttpsError('failed-precondition', 'Tabung tidak aktif.');
     if (locks.some((l) => l.exists)) throw new HttpsError('failed-precondition', 'Laporan tempoh tarikh derma ini sudah dihantar. Rekod sebagai kutipan biasa pada tarikh semasa.');
 
-    const collectionId = writeCollection(tx, {
+    const { collectionId, ledgerId } = writeCollection(tx, {
       masjidId: d.masjidId, fundRef, fund: fund.data(), kind: k, amountSen: d.amountSen, when,
       description: `Derma ${d.name || 'ahli kariah'} (${d.memberNo || ''})${d.khairatYear ? ` yuran khairat ${d.khairatYear}` : ''}`,
       uid: req.auth.uid, donationId,
     });
-    tx.update(dRef, { status: 'disahkan', collectionId, verifiedBy: req.auth.uid, verifiedAt: FieldValue.serverTimestamp() });
+    tx.update(dRef, { status: 'disahkan', collectionId, ledgerId, verifiedBy: req.auth.uid, verifiedAt: FieldValue.serverTimestamp() });
     if (d.khairatYear) {
       tx.set(db.collection('khairat').doc(`${d.masjidId}_${d.uid}`), {
         masjidId: d.masjidId, uid: d.uid, paidYears: FieldValue.arrayUnion(d.khairatYear), updatedAt: FieldValue.serverTimestamp(),
@@ -1043,4 +1114,159 @@ exports.updateMasjidProfile = onCall(async (req) => {
   if (address !== undefined) patch.address = cleanText(address, 300);
   await db.collection('masjids').doc(masjidId).update(patch);
   return { ok: true };
+});
+
+
+// =====================================================================
+// BILLPLZ: setiap masjid daftar akaun Billplz sendiri dan masukkan kunci di portal AJK.
+// Kunci disimpan dalam masjidSecrets (tidak boleh dibaca pelayar). Duit masuk akaun Billplz masjid.
+// =====================================================================
+
+const billplzBase = (sandbox) => (sandbox ? 'https://www.billplz-sandbox.com' : 'https://www.billplz.com');
+
+async function billplzFetch(cfg, path, { method = 'GET', body } = {}) {
+  const res = await fetch(`${billplzBase(cfg.sandbox)}${path}`, {
+    method,
+    headers: {
+      Authorization: 'Basic ' + Buffer.from(`${cfg.apiKey}:`).toString('base64'),
+      ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
+    },
+    body: body ? new URLSearchParams(body).toString() : undefined,
+  });
+  let data = null;
+  try { data = await res.json(); } catch { /* bukan JSON */ }
+  return { ok: res.ok, status: res.status, data };
+}
+
+// X-Signature Billplz: setiap pasangan jadi 'kuncinilai', rentetan disusun menaik (tidak peka huruf),
+// dicantum dengan '|', kemudian HMAC-SHA256 dengan X Signature Key masjid
+function billplzSignature(params, key) {
+  const src = Object.keys(params).filter((k) => k !== 'x_signature')
+    .map((k) => `${k}${params[k] ?? ''}`)
+    .sort((a, b) => { const x = a.toLowerCase(); const y = b.toLowerCase(); return x < y ? -1 : x > y ? 1 : 0; })
+    .join('|');
+  return crypto.createHmac('sha256', key).update(src).digest('hex');
+}
+
+// Bendahari simpan (atau matikan) tetapan Billplz masjid; kunci diuji dengan Billplz dahulu
+exports.saveBillplzSettings = onCall(async (req) => {
+  const { masjidId, enabled, apiKey, collectionId, xSignatureKey, sandbox } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireRole(req.auth, masjidId, ['bendahari']);
+  const masjidRef = db.collection('masjids').doc(masjidId);
+  const secretRef = db.collection('masjidSecrets').doc(masjidId);
+
+  if (enabled === false) {
+    await masjidRef.update({ billplzEnabled: false, updatedAt: FieldValue.serverTimestamp() });
+    await secretRef.delete();
+    await db.collection('auditLog').add({ masjidId, uid: req.auth.uid, action: 'disableBillplz', target: masjidId, at: FieldValue.serverTimestamp() });
+    return { enabled: false };
+  }
+
+  const cfg = {
+    apiKey: requireString(apiKey, 'API Secret Key'),
+    collectionId: requireString(collectionId, 'Collection ID'),
+    xSignatureKey: requireString(xSignatureKey, 'X Signature Key'),
+    sandbox: !!sandbox,
+  };
+  const test = await billplzFetch(cfg, `/api/v3/collections/${encodeURIComponent(cfg.collectionId)}`);
+  if (!test.ok) {
+    throw new HttpsError('invalid-argument', test.status === 401
+      ? 'API Secret Key tidak sah. Semak semula di Billplz (Settings > Keys & Integration).'
+      : 'Collection ID tidak dijumpai. Semak semula di Billplz (Billing).');
+  }
+  await secretRef.set({ billplz: cfg, masjidId, updatedBy: req.auth.uid, updatedAt: FieldValue.serverTimestamp() });
+  await masjidRef.update({
+    billplzEnabled: true, billplzSandbox: cfg.sandbox,
+    billplzCollectionTitle: test.data?.title || '', updatedAt: FieldValue.serverTimestamp(),
+  });
+  await db.collection('auditLog').add({ masjidId, uid: req.auth.uid, action: 'enableBillplz', target: masjidId, at: FieldValue.serverTimestamp() });
+  return { enabled: true, title: test.data?.title || '' };
+});
+
+// AK mula bayaran dalam talian: cipta bil Billplz, pulangkan pautan bayaran
+exports.createBillplzBill = onCall(async (req) => {
+  const { masjidId, fundId, amountSen, khairatYear, returnUrl } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  requireKariah(req.auth, masjidId);
+  requireString(fundId, 'Tabung');
+  requireSen(amountSen);
+  if (amountSen < 100) throw new HttpsError('invalid-argument', 'Jumlah minimum bayaran dalam talian ialah RM1.');
+  if (amountSen > 10000000) throw new HttpsError('invalid-argument', 'Jumlah terlalu besar.');
+  let origin;
+  try {
+    const u = new URL(returnUrl);
+    if (!(u.protocol === 'https:' && /(\.web\.app|\.firebaseapp\.com)$/.test(u.hostname)) && u.hostname !== 'localhost') throw new Error();
+    origin = u.origin;
+  } catch { throw new HttpsError('invalid-argument', 'Pautan kembali tidak sah.'); }
+
+  const [masjid, secret] = await Promise.all([
+    db.collection('masjids').doc(masjidId).get(),
+    db.collection('masjidSecrets').doc(masjidId).get(),
+  ]);
+  if (!masjid.data()?.billplzEnabled || !secret.exists) throw new HttpsError('failed-precondition', 'Bayaran dalam talian belum dibuka oleh masjid.');
+  const cfg = secret.data().billplz;
+  const fund = await donationFund(masjidId, fundId);
+  const year = checkKhairatYear(fund, khairatYear);
+  const uid = req.auth.uid;
+  const ak = (await db.collection('ahliKariah').doc(`${masjidId}_${uid}`).get()).data() || {};
+
+  const pRef = db.collection('onlinePayments').doc();
+  const project = process.env.GCLOUD_PROJECT || JSON.parse(process.env.FIREBASE_CONFIG || '{}').projectId;
+  const bill = await billplzFetch(cfg, '/api/v3/bills', {
+    method: 'POST',
+    body: {
+      collection_id: cfg.collectionId,
+      email: req.auth.token.email || ak.email || '',
+      name: (ak.name || 'Ahli kariah').slice(0, 255),
+      amount: String(amountSen),
+      description: `${year ? `Yuran khairat ${year}` : 'Infaq'}: ${fund.name}`.slice(0, 200),
+      callback_url: `https://asia-southeast1-${project}.cloudfunctions.net/billplzCallback`,
+      redirect_url: `${origin}/kariah/infaq/${fundId}?bayar=${pRef.id}`,
+      reference_1_label: 'Rujukan',
+      reference_1: pRef.id,
+    },
+  });
+  if (!bill.ok || !bill.data?.url) throw new HttpsError('unavailable', 'Billplz tidak dapat mencipta bil sekarang. Cuba sebentar lagi atau guna QR.');
+
+  await pRef.set({
+    masjidId, uid, fundId, fundName: fund.name, amountSen, khairatYear: year,
+    billId: bill.data.id, url: bill.data.url, sandbox: cfg.sandbox,
+    status: 'menunggu', createdAt: FieldValue.serverTimestamp(),
+  });
+  return { url: bill.data.url, paymentId: pRef.id };
+});
+
+// Billplz panggil URL ini bila bil dibayar atau gagal. Disahkan dengan X-Signature masjid.
+exports.billplzCallback = onRequest({ region: 'asia-southeast1' }, async (req, res) => {
+  if (req.method !== 'POST') { res.status(405).send('Method not allowed'); return; }
+  const params = { ...(req.body || {}) };
+  const billId = params.id;
+  if (!billId || !params.x_signature) { res.status(400).send('Bad request'); return; }
+
+  const pSnap = await db.collection('onlinePayments').where('billId', '==', billId).limit(1).get();
+  if (pSnap.empty) { res.status(404).send('Unknown bill'); return; }
+  const pRef = pSnap.docs[0].ref;
+  const p = pSnap.docs[0].data();
+  const secret = await db.collection('masjidSecrets').doc(p.masjidId).get();
+  const key = secret.data()?.billplz?.xSignatureKey;
+  if (!key || billplzSignature(params, key) !== params.x_signature) { res.status(403).send('Invalid signature'); return; }
+
+  const paid = String(params.paid) === 'true';
+  const paidAmount = Number(params.paid_amount || params.amount);
+  await db.runTransaction(async (tx) => {
+    const cur = await tx.get(pRef);
+    if (cur.data().status !== 'menunggu') return; // sudah diproses (Billplz boleh memanggil lebih sekali)
+    if (!paid) { tx.update(pRef, { status: 'gagal', updatedAt: FieldValue.serverTimestamp() }); return; }
+    if (paidAmount !== p.amountSen) { tx.update(pRef, { status: 'semak', note: `Jumlah dibayar ${paidAmount} sen berbeza`, updatedAt: FieldValue.serverTimestamp() }); return; }
+    const fundRef = db.collection('funds').doc(p.fundId);
+    const [fund, ak] = await Promise.all([tx.get(fundRef), tx.get(db.collection('ahliKariah').doc(`${p.masjidId}_${p.uid}`))]);
+    const donationId = writeDonation(tx, {
+      masjidId: p.masjidId, uid: p.uid, ak: ak.data(), fundRef, fund: fund.data(), amountSen: p.amountSen,
+      khairatYear: p.khairatYear, kind: 'online', via: 'billplz', paymentId: pRef.id, by: 'billplz',
+    });
+    tx.update(pRef, { status: 'berjaya', donationId, paidAt: FieldValue.serverTimestamp() });
+    audit(tx, p.masjidId, 'billplz', 'billplzPaid', pRef.id);
+  });
+  res.status(200).send('OK');
 });

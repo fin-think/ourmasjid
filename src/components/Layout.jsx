@@ -21,6 +21,7 @@ const MENU = [
   { to: '/ahli', label: 'Ahli kariah', short: 'Ahli' },
   { to: '/aduan', label: 'Aduan prihatin', short: 'Aduan' },
   { to: '/kempen', label: 'Kempen', short: 'Kempen' },
+  { to: '/bayaran', label: 'Bayaran dalam talian', short: 'Billplz', roles: ['bendahari', 'setiausaha'] },
 ];
 
 export default function Layout() {
@@ -39,7 +40,7 @@ export default function Layout() {
   const current = items.find((m) => (m.to === '/' ? location.pathname === '/' : location.pathname.startsWith(m.to)));
 
   // Telefon: 4 menu utama ikut keutamaan, selebihnya dalam panel Lagi
-  const PRIORITY = ['/', '/baucar', '/kutipan', '/laporan', '/dana', '/ajk', '/buku-tunai', '/penyesuaian', '/derma', '/aduan', '/ahli', '/kempen', '/profil'];
+  const PRIORITY = ['/', '/baucar', '/kutipan', '/laporan', '/dana', '/ajk', '/buku-tunai', '/penyesuaian', '/derma', '/aduan', '/ahli', '/kempen', '/bayaran', '/profil'];
   const ordered = PRIORITY.map((to) => items.find((m) => m.to === to)).filter(Boolean);
   const primary = ordered.slice(0, 4);
   const more = ordered.slice(4);
@@ -155,6 +156,7 @@ const ICONS = {
   '/ahli': <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>,
   '/aduan': <><path d="M4 5h16v11H9l-5 4z" /><path d="M9 10h6" /></>,
   '/kempen': <><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z" /></>,
+  '/bayaran': <><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h4" /></>,
   lagi: <><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></>,
 };
 
