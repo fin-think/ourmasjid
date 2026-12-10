@@ -155,4 +155,4 @@ Storage: `masjids/{id}/logo`, `qr`, `bukti` (awam); `derma/{uid}`, `aduan/{uid}`
 
 **Derma AK:** "Saya dah derma kerana Allah S.W.T." terus direkod sebagai kutipan (`kind: 'qr'`). Bendahari boleh membatalkan dengan entri lejar `source: 'reversal'` (arah keluar) yang mengurangkan terimaan dalam laporan, bukan menambah belanja. Bayaran Billplz direkod oleh `billplzCallback` selepas X-Signature disahkan (`kind: 'online'`).
 
-**Waktu solat:** function `waktuSolat` ambil takwim sebulan daripada JAKIM e-Solat bagi zon masjid dan simpan dalam `waktuSolat/{zone}_{YYYY-MM}` (Functions sahaja).
+**Waktu solat:** function `waktuSolat` (pulangkan hijri dan hijriEsok untuk tarikh hijrah selepas Maghrib) ambil takwim sebulan daripada JAKIM e-Solat bagi zon masjid dan simpan dalam `waktuSolat/{zone}_{YYYY-MM}` (Functions sahaja).

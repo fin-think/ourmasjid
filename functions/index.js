@@ -1311,8 +1311,14 @@ exports.waktuSolat = onCall(async (req) => {
   const t = cache.data().days[day - 1];
   if (!t) throw new HttpsError('unavailable', 'Waktu solat hari ini tiada.');
   const hm = (v) => (v || '').slice(0, 5);
+  // Tarikh hijrah esok (bertukar selepas Maghrib). Hari terakhir bulan: tambah satu jika < 29.
+  let hijriEsok = cache.data().days[day]?.hijri || '';
+  if (!hijriEsok && /^\d{4}-\d{2}-\d{2}$/.test(t.hijri || '')) {
+    const [y, mo, d] = t.hijri.split('-').map(Number);
+    if (d < 29) hijriEsok = `${y}-${String(mo).padStart(2, '0')}-${String(d + 1).padStart(2, '0')}`;
+  }
   return {
-    zone, hijri: t.hijri || '', date: t.date || '',
+    zone, hijri: t.hijri || '', hijriEsok, date: t.date || '',
     times: { imsak: hm(t.imsak), subuh: hm(t.fajr), syuruk: hm(t.syuruk), zohor: hm(t.dhuhr), asar: hm(t.asr), maghrib: hm(t.maghrib), isyak: hm(t.isha) },
   };
 });
