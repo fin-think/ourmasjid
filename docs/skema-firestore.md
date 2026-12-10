@@ -134,7 +134,7 @@ Token AK membawa `k: { <masjidId>: true }` (berasingan daripada peranan AJK dala
 | Koleksi | Id | Medan utama | Siapa baca |
 | --- | --- | --- | --- |
 | `ahliKariah` | `{masjidId}_{uid}` | memberNo (`AK-000001`), name, phone, email, children[{id,name,birthYear}], status, joinedAt | pemilik, AJK |
-| `khairat` | `{masjidId}_{uid}` | family[{name,hubungan,birthYear}], paidYears[] | pemilik, AJK |
+| `khairat` | `{masjidId}_{uid}` | family[{id,name,hubungan,birthYear}] (senarai keluarga tunggal; hubungan `Anak` dipakai kempen), paidYears[] | pemilik, AJK |
 | `donations` | auto | uid, name, memberNo, fundId, fundName, amountSen, date, khairatYear, via (`qr`/`billplz`), status (`direkod`/`dibatalkan`; rekod lama `menunggu`/`disahkan`/`ditolak`), collectionId, ledgerId | pemilik, AJK |
 | `onlinePayments` | auto | bil Billplz: fundId, amountSen, khairatYear, billId, url, status (`menunggu`/`berjaya`/`gagal`/`semak`), donationId | pemilik, AJK |
 | `masjidSecrets` | `{masjidId}` | billplz {apiKey, collectionId, xSignatureKey, sandbox}; tidak boleh dibaca pelayar | Functions sahaja |
@@ -147,10 +147,12 @@ Token AK membawa `k: { <masjidId>: true }` (berasingan daripada peranan AJK dala
 | `masjidStats` | `{masjidId}` | months{`YYYY-MM`: {inSen, outSen}} dikemas kini oleh kutipan dan baucar | ahli masjid |
 
 Tambahan pada koleksi sedia ada:
-- `masjids`: logoUrl, khairatFeeSen, address, kariahSeq, billplzEnabled, billplzSandbox, billplzCollectionTitle. Boleh dibaca sesiapa (halaman daftar).
+- `masjids`: solatZone (zon JAKIM, lalai WLY01), logoUrl, khairatFeeSen, address, kariahSeq, billplzEnabled, billplzSandbox, billplzCollectionTitle. Boleh dibaca sesiapa (halaman daftar).
 - `funds`: raisedSen (jumlah terkumpul), qrUrl/qrPath (QR DuitNow); dana `bantuan` dan `kempen` membawa aduanId/kempenId, targetSen, summary; bantuan selesai membawa completedAt, reportNote, proofUrls.
 - `collections`: donationId bila datang daripada derma AK yang disahkan.
 
 Storage: `masjids/{id}/logo`, `qr`, `bukti` (awam); `derma/{uid}`, `aduan/{uid}` (pemilik dan AJK).
 
 **Derma AK:** "Saya dah derma kerana Allah S.W.T." terus direkod sebagai kutipan (`kind: 'qr'`). Bendahari boleh membatalkan dengan entri lejar `source: 'reversal'` (arah keluar) yang mengurangkan terimaan dalam laporan, bukan menambah belanja. Bayaran Billplz direkod oleh `billplzCallback` selepas X-Signature disahkan (`kind: 'online'`).
+
+**Waktu solat:** function `waktuSolat` ambil takwim sebulan daripada JAKIM e-Solat bagi zon masjid dan simpan dalam `waktuSolat/{zone}_{YYYY-MM}` (Functions sahaja).

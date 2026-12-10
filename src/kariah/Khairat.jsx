@@ -78,7 +78,7 @@ function Family({ masjidId, initial, loaded }) {
     try {
       await call('saveKhairatFamily', {
         masjidId,
-        family: rows.filter((r) => r.name?.trim()).map((r) => ({ name: r.name.trim(), hubungan: r.hubungan || '', birthYear: r.birthYear ? Number(r.birthYear) : null })),
+        family: rows.filter((r) => r.name?.trim()).map((r) => ({ id: r.id, name: r.name.trim(), hubungan: r.hubungan || '', birthYear: r.birthYear ? Number(r.birthYear) : null })),
       });
       setEditing(false); setMsg({ tone: 'ok', text: 'Senarai keluarga disimpan.' });
     } catch (e) { setMsg({ tone: 'error', text: e.message || 'Gagal menyimpan.' }); }
@@ -91,6 +91,7 @@ function Family({ masjidId, initial, loaded }) {
         <div className="text-sm font-extrabold text-kelabu">AHLI KELUARGA ({rows.length})</div>
         {!editing && <button onClick={() => setEditing(true)} className="min-h-11 px-2 font-bold text-hijau">Ubah</button>}
       </div>
+      <p className="text-sm text-kelabu -mt-2">Diisi sekali dan digunakan di seluruh portal. Ahli dengan hubungan <b>Anak</b> boleh mengumpul mata dalam kempen masjid.</p>
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       {!editing ? (
         <Card className="p-0 overflow-hidden">

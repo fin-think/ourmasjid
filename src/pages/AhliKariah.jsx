@@ -45,7 +45,7 @@ export default function AhliKariah() {
                   <td className="p-3" data-label="No. ahli">{m.memberNo}</td>
                   <td className="p-3" data-label="Telefon">{m.phone || '-'}</td>
                   <td className="p-3" data-label="Khairat"><span className={`text-xs font-bold rounded px-2 py-1 ${ok ? 'bg-hijau-muda text-[#0B4A3A]' : 'bg-[#FFF4DC] text-[#8A5A10]'}`}>{ok ? `${year} dibayar` : `${year} belum`}</span></td>
-                  <td className="p-3" data-label="Keluarga">{(k?.family || []).length} orang{(m.children || []).length ? `, ${m.children.length} anak (kempen)` : ''}</td>
+                  <td className="p-3" data-label="Keluarga">{(k?.family || []).length} orang{(k?.family || []).some((f) => f.hubungan === 'Anak') ? `, ${(k.family || []).filter((f) => f.hubungan === 'Anak').length} anak` : ''}</td>
                   <td className="p-3" data-label="Daftar">{fmtDate(m.joinedAt?.toDate())}</td>
                 </tr>
               );

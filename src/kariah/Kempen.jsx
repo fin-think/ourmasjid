@@ -13,14 +13,16 @@ const TEBUS_STATUS = { menunggu: 'Menunggu diserahkan', diserahkan: 'Sudah diser
 export default function Kempen() {
   const { kempenId } = useParams();
   const { user } = useAuth();
-  const { masjidId, ak } = useKariah();
+  const { masjidId } = useKariah();
   const k = useDoc(['kempen', kempenId], [kempenId]);
   const fund = useDoc(k?.fundId ? ['funds', k.fundId] : null, [k?.fundId]);
   const mata = useList(() => query(collection(db, 'mata'), where('masjidId', '==', masjidId), where('uid', '==', user.uid), where('kempenId', '==', kempenId)), [masjidId, user.uid, kempenId]) || [];
   const tebusan = useList(() => query(collection(db, 'tebusan'), where('masjidId', '==', masjidId), where('uid', '==', user.uid), orderBy('createdAt', 'desc')), [masjidId, user.uid]) || [];
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
-  const children = ak?.children || [];
+  // Anak diambil daripada senarai keluarga khairat (diisi sekali)
+  const khairat = useDoc(['khairat', `${masjidId}_${user.uid}`], [masjidId, user.uid]);
+  const children = (khairat?.family || []).filter((f) => f.hubungan === 'Anak' && f.id);
   const [childId, setChildId] = useState(null);
   const child = children.find((c) => c.id === (childId || children[0]?.id));
   const pts = (cid) => mata.find((m) => m.childId === cid)?.points || 0;
@@ -59,8 +61,8 @@ export default function Kempen() {
       {children.length === 0 ? (
         <Card>
           <div className="font-extrabold">Daftarkan anak anda</div>
-          <p className="text-[15px] text-kelabu mt-1">Tambah nama anak dalam Profil untuk mengumpul mata bila mereka hadir ke masjid.</p>
-          <Link to="/kariah/profil" className="mt-3 min-h-12 rounded-xl border border-[#CFC8B6] font-bold flex items-center justify-center">Buka Profil</Link>
+          <p className="text-[15px] text-kelabu mt-1">Tambah anak dalam senarai keluarga di Khairat (hubungan: Anak) untuk mengumpul mata bila mereka hadir ke masjid.</p>
+          <Link to="/kariah/khairat" className="mt-3 min-h-12 rounded-xl border border-[#CFC8B6] font-bold flex items-center justify-center">Buka Khairat</Link>
         </Card>
       ) : (
         <>

@@ -4,6 +4,7 @@ import { db } from '../lib/firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import { rm } from '../lib/format.js';
 import { useKariah, Card } from './context.jsx';
+import WaktuSolat from './WaktuSolat.jsx';
 import { useDoc, useList, publicFundsQuery, myDonationsQuery, ymMyt, yearMyt, isCounted } from './data.js';
 
 export default function Utama() {
@@ -32,6 +33,8 @@ export default function Utama() {
         <div className="text-2xl font-extrabold leading-tight">{ak?.name || ''}</div>
         {ak?.memberNo && <div className="text-sm text-kelabu mt-0.5">No. ahli {ak.memberNo}</div>}
       </div>
+
+      <WaktuSolat masjidId={masjidId} />
 
       <Link to="/kariah/aduan" className="flex items-center gap-4 bg-hijau text-white rounded-2xl p-4">
         <div className="w-12 h-12 rounded-full bg-emas flex items-center justify-center shrink-0">

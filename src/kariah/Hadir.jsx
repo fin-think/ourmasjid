@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { call } from '../lib/firebase.js';
+import { useAuth } from '../lib/auth.jsx';
 import { useKariah, Card, Notice } from './context.jsx';
 import { useDoc } from './data.js';
 
@@ -9,11 +10,13 @@ export default function Hadir() {
   const { kempenId } = useParams();
   const [params] = useSearchParams();
   const code = params.get('c') || '';
-  const { ak } = useKariah();
+  const { user } = useAuth();
+  const { masjidId } = useKariah();
+  const khairat = useDoc(['khairat', `${masjidId}_${user.uid}`], [masjidId, user.uid]);
   const k = useDoc(['kempen', kempenId], [kempenId]);
   const [result, setResult] = useState({}); // childId -> { ok, text }
   const [busy, setBusy] = useState(null);
-  const children = ak?.children || [];
+  const children = (khairat?.family || []).filter((f) => f.hubungan === 'Anak' && f.id);
 
   async function record(c) {
     setBusy(c.id);
@@ -35,8 +38,8 @@ export default function Hadir() {
       {!code && <Notice tone="error">Kod QR tidak lengkap. Imbas semula QR di masjid.</Notice>}
       {children.length === 0 && (
         <Card>
-          <p className="text-[15px]">Belum ada nama anak dalam profil anda.</p>
-          <Link to="/kariah/profil" className="mt-3 min-h-12 rounded-xl border border-[#CFC8B6] font-bold flex items-center justify-center">Tambah anak di Profil</Link>
+          <p className="text-[15px]">Belum ada anak dalam senarai keluarga anda.</p>
+          <Link to="/kariah/khairat" className="mt-3 min-h-12 rounded-xl border border-[#CFC8B6] font-bold flex items-center justify-center">Tambah anak di Khairat</Link>
         </Card>
       )}
       {children.map((c) => (

@@ -684,15 +684,15 @@ exports.updateKariahProfile = onCall(async (req) => {
   const { masjidId, name, phone, children } = req.data || {};
   requireString(masjidId, 'masjidId');
   requireKariah(req.auth, masjidId);
-  const kids = Array.isArray(children) ? children.slice(0, 10).map((c) => ({
-    id: /^[a-z0-9]{4,12}$/.test(c?.id || '') ? c.id : newId(),
-    name: requireString(c?.name, 'Nama anak').slice(0, 80),
-    birthYear: Number.isInteger(c?.birthYear) ? c.birthYear : null,
-  })) : [];
-  await db.collection('ahliKariah').doc(`${masjidId}_${req.auth.uid}`).update({
-    name: requireString(name, 'Nama').slice(0, 80), phone: cleanText(phone, 30), children: kids,
-    updatedAt: FieldValue.serverTimestamp(),
-  });
+  const patch = { name: requireString(name, 'Nama').slice(0, 80), phone: cleanText(phone, 30), updatedAt: FieldValue.serverTimestamp() };
+  if (Array.isArray(children)) {
+    patch.children = children.slice(0, 10).map((c) => ({
+      id: /^[a-z0-9]{4,12}$/.test(c?.id || '') ? c.id : newId(),
+      name: requireString(c?.name, 'Nama anak').slice(0, 80),
+      birthYear: Number.isInteger(c?.birthYear) ? c.birthYear : null,
+    }));
+  }
+  await db.collection('ahliKariah').doc(`${masjidId}_${req.auth.uid}`).update(patch);
   return { ok: true };
 });
 
@@ -703,6 +703,7 @@ exports.saveKhairatFamily = onCall(async (req) => {
   requireString(masjidId, 'masjidId');
   requireKariah(req.auth, masjidId);
   const list = Array.isArray(family) ? family.slice(0, 20).map((f) => ({
+    id: /^[a-z0-9]{4,12}$/.test(f?.id || '') ? f.id : newId(),
     name: requireString(f?.name, 'Nama ahli keluarga').slice(0, 80),
     hubungan: cleanText(f?.hubungan, 40),
     birthYear: Number.isInteger(f?.birthYear) ? f.birthYear : null,
@@ -1015,15 +1016,17 @@ exports.recordAttendance = onCall(async (req) => {
     if (!k.exists || !k.data().active) throw new HttpsError('failed-precondition', 'Kempen tidak aktif.');
     const kd = k.data();
     requireKariah(req.auth, kd.masjidId);
-    const [sesi, ak] = await Promise.all([
+    const [sesi, ak, kh] = await Promise.all([
       tx.get(db.collection('kempenSesi').doc(kempenId)),
       tx.get(db.collection('ahliKariah').doc(`${kd.masjidId}_${uid}`)),
+      tx.get(db.collection('khairat').doc(`${kd.masjidId}_${uid}`)),
     ]);
     if (!sesi.exists || sesi.data().code !== code || sesi.data().expiresAt.toDate() < new Date()) {
       throw new HttpsError('failed-precondition', 'Kod QR sudah tamat atau tidak sah. Imbas QR terkini di masjid.');
     }
-    const child = (ak.data()?.children || []).find((c) => c.id === childId);
-    if (!child) throw new HttpsError('invalid-argument', 'Anak tidak dijumpai dalam profil anda.');
+    const family = (kh.data()?.family || []).filter((f) => f.hubungan === 'Anak');
+    const child = family.find((c) => c.id === childId) || (ak.data()?.children || []).find((c) => c.id === childId);
+    if (!child) throw new HttpsError('invalid-argument', 'Anak tidak dijumpai dalam senarai keluarga khairat anda.');
     const hRef = db.collection('kehadiran').doc(`${kempenId}_${code}_${uid}_${childId}`);
     const mRef = db.collection('mata').doc(`${kempenId}_${uid}_${childId}`);
     const [h, m] = await Promise.all([tx.get(hRef), tx.get(mRef)]);
@@ -1112,6 +1115,10 @@ exports.updateMasjidProfile = onCall(async (req) => {
     patch.khairatFeeSen = khairatFeeSen;
   }
   if (address !== undefined) patch.address = cleanText(address, 300);
+  if (req.data.solatZone !== undefined) {
+    if (!/^[A-Z]{3}\d{2}$/.test(req.data.solatZone || '')) throw new HttpsError('invalid-argument', 'Zon waktu solat tidak sah.');
+    patch.solatZone = req.data.solatZone;
+  }
   await db.collection('masjids').doc(masjidId).update(patch);
   return { ok: true };
 });
@@ -1269,4 +1276,43 @@ exports.billplzCallback = onRequest({ region: 'asia-southeast1' }, async (req, r
     audit(tx, p.masjidId, 'billplz', 'billplzPaid', pRef.id);
   });
   res.status(200).send('OK');
+});
+
+
+// =====================================================================
+// WAKTU SOLAT (JAKIM e-Solat). Disimpan sebulan setiap zon supaya JAKIM tidak dipanggil berulang.
+// =====================================================================
+
+exports.waktuSolat = onCall(async (req) => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sila log masuk.');
+  const { masjidId } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  const m = req.auth.token.m || {};
+  const k = req.auth.token.k || {};
+  if (!m[masjidId] && !k[masjidId]) throw new HttpsError('permission-denied', 'Bukan ahli masjid ini.');
+
+  const masjid = await db.collection('masjids').doc(masjidId).get();
+  const zone = masjid.data()?.solatZone || 'WLY01';
+  const now = new Date(Date.now() + MYT_OFFSET_MS);
+  const ym = now.toISOString().slice(0, 7);
+  const day = now.getUTCDate();
+  const cacheRef = db.collection('waktuSolat').doc(`${zone}_${ym}`);
+
+  let cache = await cacheRef.get();
+  if (!cache.exists) {
+    const res = await fetch(`https://www.e-solat.gov.my/index.php?r=esolatApi/TakwimSolat&period=month&zone=${zone}`);
+    const data = res.ok ? await res.json().catch(() => null) : null;
+    if (!data || !Array.isArray(data.prayerTime) || data.prayerTime.length < 28) {
+      throw new HttpsError('unavailable', 'Waktu solat tidak dapat dimuatkan sekarang.');
+    }
+    await cacheRef.set({ zone, ym, days: data.prayerTime, fetchedAt: FieldValue.serverTimestamp() });
+    cache = await cacheRef.get();
+  }
+  const t = cache.data().days[day - 1];
+  if (!t) throw new HttpsError('unavailable', 'Waktu solat hari ini tiada.');
+  const hm = (v) => (v || '').slice(0, 5);
+  return {
+    zone, hijri: t.hijri || '', date: t.date || '',
+    times: { imsak: hm(t.imsak), subuh: hm(t.fajr), syuruk: hm(t.syuruk), zohor: hm(t.dhuhr), asar: hm(t.asr), maghrib: hm(t.maghrib), isyak: hm(t.isha) },
+  };
 });
