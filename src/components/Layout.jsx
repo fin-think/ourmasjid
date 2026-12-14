@@ -13,7 +13,8 @@ const MENU = [
   { to: '/buku-tunai', label: 'Buku tunai' },
   { to: '/baucar', label: 'Baucar' },
   { to: '/kutipan', label: 'Kutipan', roles: ['bendahari', 'penolong_bendahari', 'setiausaha'] },
-  { to: '/penyesuaian', label: 'Penyesuaian bank', roles: ['bendahari', 'penolong_bendahari'] },
+  { to: '/penyesuaian', label: 'Penyesuaian bank', short: 'Bank' },
+  { to: '/aset', label: 'Daftar aset', short: 'Aset' },
   { to: '/laporan', label: 'Laporan' },
   { to: '/ajk', label: 'Pengurusan AJK', short: 'AJK', roles: ['setiausaha'] },
   { to: '/profil', label: 'Profil masjid', short: 'Profil', roles: ['setiausaha'] },
@@ -40,7 +41,7 @@ export default function Layout() {
   const current = items.find((m) => (m.to === '/' ? location.pathname === '/' : location.pathname.startsWith(m.to)));
 
   // Telefon: 4 menu utama ikut keutamaan, selebihnya dalam panel Lagi
-  const PRIORITY = ['/', '/baucar', '/kutipan', '/laporan', '/dana', '/ajk', '/buku-tunai', '/penyesuaian', '/derma', '/aduan', '/ahli', '/kempen', '/bayaran', '/profil'];
+  const PRIORITY = ['/', '/baucar', '/kutipan', '/laporan', '/dana', '/ajk', '/buku-tunai', '/penyesuaian', '/aset', '/derma', '/aduan', '/ahli', '/kempen', '/bayaran', '/profil'];
   const ordered = PRIORITY.map((to) => items.find((m) => m.to === to)).filter(Boolean);
   const primary = ordered.slice(0, 4);
   const more = ordered.slice(4);
@@ -151,6 +152,7 @@ const ICONS = {
   '/ajk': <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c2 .6 3.5 2.4 3.5 5.5" /></>,
   '/buku-tunai': <><path d="M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3z" /><path d="M8 8h6M8 12h6" /></>,
   '/penyesuaian': <><path d="M4 7h13l-3-3M20 17H7l3 3" /></>,
+  '/aset': <><path d="M3 21h18M5 21V9l7-5 7 5v12" /><path d="M9 21v-6h6v6" /></>,
   '/profil': <><path d="M4 21V10l8-6 8 6v11" /><path d="M10 21v-5h4v5M12 4V2" /></>,
   '/derma': <><path d="M12 21s-7-4.5-9.5-9A5.5 5.5 0 0 1 12 6a5.5 5.5 0 0 1 9.5 6c-2.5 4.5-9.5 9-9.5 9z" /></>,
   '/ahli': <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>,

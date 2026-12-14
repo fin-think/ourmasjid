@@ -1322,3 +1322,147 @@ exports.waktuSolat = onCall(async (req) => {
     times: { imsak: hm(t.imsak), subuh: hm(t.fajr), syuruk: hm(t.syuruk), zohor: hm(t.dhuhr), asar: hm(t.asr), maghrib: hm(t.maghrib), isyak: hm(t.isha) },
   };
 });
+
+// ---------- Penyesuaian bank (bulanan) ----------
+// Baki buku (semua dana, mengikut lejar) pada hujung bulan dipadankan dengan
+// baki penyata bank + tunai di tangan + deposit dalam transit − cek belum ditunaikan ± pelarasan lain.
+
+const { AggregateField } = require('firebase-admin/firestore');
+const REC_ITEM_TYPES = ['transit', 'cek', 'lain'];
+
+async function bookBalanceAt(masjidId, end) {
+  const base = db.collection('ledgerEntries').where('masjidId', '==', masjidId).where('date', '<', end);
+  const [i, o] = await Promise.all([
+    base.where('direction', '==', 'in').aggregate({ s: AggregateField.sum('amountSen') }).get(),
+    base.where('direction', '==', 'out').aggregate({ s: AggregateField.sum('amountSen') }).get(),
+  ]);
+  return (i.data().s || 0) - (o.data().s || 0);
+}
+
+exports.bankBookBalance = onCall(async (req) => {
+  const { masjidId, month } = req.data || {};
+  requireString(masjidId, 'masjidId');
+  if (!AJK_ROLES.includes(roleOf(req.auth, masjidId))) throw new HttpsError('permission-denied', 'Bukan AJK masjid ini.');
+  const { end } = periodRange('bulanan', month);
+  return { bookSen: await bookBalanceAt(masjidId, end) };
+});
+
+exports.saveBankRec = onCall(async (req) => {
+  const d = req.data || {};
+  requireString(d.masjidId, 'masjidId');
+  requireRole(req.auth, d.masjidId, ['bendahari', 'penolong_bendahari']);
+  const { end } = periodRange('bulanan', d.month);
+  if (end > new Date(Date.now() + 40 * 86400000)) throw new HttpsError('invalid-argument', 'Bulan tidak sah.');
+  const nonNeg = (v) => Number.isInteger(v) && v >= 0;
+
+  const accounts = (Array.isArray(d.accounts) ? d.accounts : []).slice(0, 10).map((a) => {
+    const name = cleanText(a?.name, 80);
+    if (!name) throw new HttpsError('invalid-argument', 'Nama akaun bank diperlukan.');
+    if (!nonNeg(a?.statementSen)) throw new HttpsError('invalid-argument', `Baki penyata ${name} tidak sah.`);
+    return { name, statementSen: a.statementSen };
+  });
+  if (!accounts.length) throw new HttpsError('invalid-argument', 'Masukkan sekurang-kurangnya satu akaun bank.');
+  if (!nonNeg(d.cashSen ?? 0)) throw new HttpsError('invalid-argument', 'Tunai di tangan tidak sah.');
+  const items = (Array.isArray(d.items) ? d.items : []).slice(0, 50).map((it) => {
+    if (!REC_ITEM_TYPES.includes(it?.type)) throw new HttpsError('invalid-argument', 'Jenis item tidak sah.');
+    const description = cleanText(it.description, 160);
+    if (!description) throw new HttpsError('invalid-argument', 'Keterangan item diperlukan.');
+    const amountSen = it.amountSen;
+    if (!Number.isInteger(amountSen) || amountSen === 0 || (it.type !== 'lain' && amountSen < 0)) {
+      throw new HttpsError('invalid-argument', `Jumlah item "${description}" tidak sah.`);
+    }
+    return { type: it.type, description, amountSen };
+  });
+  const attachments = (Array.isArray(d.attachments) ? d.attachments : []).slice(0, 10);
+  for (const p of attachments) await checkUpload(p, `masjids/${d.masjidId}/bank/`, /^(image\/|application\/pdf)/);
+
+  const bookSen = await bookBalanceAt(d.masjidId, end);
+  const bankSen = accounts.reduce((s, a) => s + a.statementSen, 0);
+  const adjustedSen = bankSen + (d.cashSen || 0)
+    + items.reduce((s, it) => s + (it.type === 'cek' ? -it.amountSen : it.amountSen), 0);
+  const diffSen = bookSen - adjustedSen;
+  const note = cleanText(d.note, 500);
+  if (diffSen !== 0 && !note) throw new HttpsError('failed-precondition', 'Baki belum seimbang. Tulis catatan sebab perbezaan sebelum menyimpan.');
+
+  const ref = db.collection('bankRecs').doc(`${d.masjidId}_${d.month}`);
+  const lock = db.collection('reports').doc(`${d.masjidId}_bulanan_${d.month}`);
+  await db.runTransaction(async (tx) => {
+    if ((await tx.get(lock)).exists) throw new HttpsError('failed-precondition', 'Laporan bulan ini sudah dihantar. Penyesuaian dikunci.');
+    tx.set(ref, {
+      masjidId: d.masjidId, month: d.month, accounts, cashSen: d.cashSen || 0, items, attachments, note,
+      bookSen, bankSen, adjustedSen, diffSen, status: diffSen === 0 ? 'seimbang' : 'tidak_seimbang',
+      savedBy: req.auth.uid, savedAt: FieldValue.serverTimestamp(),
+    });
+    audit(tx, d.masjidId, req.auth.uid, 'saveBankRec', d.month);
+  });
+  return { bookSen, adjustedSen, diffSen };
+});
+
+// ---------- Daftar aset ----------
+const ASSET_CATEGORIES = { tanah: 0, bangunan: 50, kenderaan: 5, peralatan: 5, perabot: 10, ict: 3, lain: 5 };
+const ASSET_SOURCES = ['beli', 'sumbangan', 'wakaf'];
+
+exports.saveAsset = onCall(async (req) => {
+  const d = req.data || {};
+  requireString(d.masjidId, 'masjidId');
+  requireRole(req.auth, d.masjidId, ['bendahari', 'setiausaha']);
+  const name = cleanText(d.name, 120);
+  if (!name) throw new HttpsError('invalid-argument', 'Nama aset diperlukan.');
+  if (!(d.category in ASSET_CATEGORIES)) throw new HttpsError('invalid-argument', 'Kategori tidak sah.');
+  if (!ASSET_SOURCES.includes(d.source)) throw new HttpsError('invalid-argument', 'Sumber perolehan tidak sah.');
+  if (!Number.isInteger(d.costSen) || d.costSen < 0) throw new HttpsError('invalid-argument', 'Kos mesti integer sen, 0 atau lebih.');
+  const life = d.category === 'tanah' ? 0 : d.usefulLifeYears;
+  if (!Number.isInteger(life) || life < 0 || life > 100) throw new HttpsError('invalid-argument', 'Jangka hayat tidak sah.');
+  const acquiredAt = parseMytDate(d.acquiredDate);
+  let fundId = null;
+  if (d.fundId) {
+    const f = await db.collection('funds').doc(d.fundId).get();
+    if (!f.exists || f.data().masjidId !== d.masjidId) throw new HttpsError('invalid-argument', 'Dana tidak sah.');
+    fundId = d.fundId;
+  }
+  const data = {
+    name, category: d.category, source: d.source, costSen: d.costSen, usefulLifeYears: life,
+    acquiredAt, fundId, voucherNo: cleanText(d.voucherNo, 20), location: cleanText(d.location, 120),
+    serialNo: cleanText(d.serialNo, 60), note: cleanText(d.note, 500),
+    updatedBy: req.auth.uid, updatedAt: FieldValue.serverTimestamp(),
+  };
+  const masjidRef = db.collection('masjids').doc(d.masjidId);
+  return db.runTransaction(async (tx) => {
+    if (d.id) {
+      const ref = db.collection('assets').doc(d.id);
+      const snap = await tx.get(ref);
+      if (!snap.exists || snap.data().masjidId !== d.masjidId) throw new HttpsError('not-found', 'Aset tiada.');
+      if (snap.data().status === 'dilupus') throw new HttpsError('failed-precondition', 'Aset sudah dilupus.');
+      tx.update(ref, data);
+      audit(tx, d.masjidId, req.auth.uid, 'updateAsset', d.id);
+      return { id: d.id };
+    }
+    const masjid = await tx.get(masjidRef);
+    const seq = (masjid.data()?.assetSeq || 0) + 1;
+    const ref = db.collection('assets').doc();
+    tx.update(masjidRef, { assetSeq: seq });
+    tx.set(ref, { ...data, masjidId: d.masjidId, no: `AST-${String(seq).padStart(4, '0')}`, status: 'aktif', createdBy: req.auth.uid, createdAt: FieldValue.serverTimestamp() });
+    audit(tx, d.masjidId, req.auth.uid, 'createAsset', ref.id);
+    return { id: ref.id };
+  });
+});
+
+exports.disposeAsset = onCall(async (req) => {
+  const { id, date, proceedsSen = 0, note } = req.data || {};
+  requireString(id, 'id');
+  const ref = db.collection('assets').doc(id);
+  const reason = cleanText(note, 500);
+  if (!reason) throw new HttpsError('invalid-argument', 'Nyatakan cara dan sebab pelupusan.');
+  if (!Number.isInteger(proceedsSen) || proceedsSen < 0) throw new HttpsError('invalid-argument', 'Hasil pelupusan tidak sah.');
+  const when = parseMytDate(date);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'Aset tiada.');
+    const a = snap.data();
+    requireRole(req.auth, a.masjidId, ['bendahari', 'setiausaha']);
+    if (a.status === 'dilupus') throw new HttpsError('failed-precondition', 'Aset sudah dilupus.');
+    tx.update(ref, { status: 'dilupus', disposedAt: when, disposalProceedsSen: proceedsSen, disposalNote: reason, disposedBy: req.auth.uid });
+    audit(tx, a.masjidId, req.auth.uid, 'disposeAsset', id);
+  });
+  return { ok: true };
+});

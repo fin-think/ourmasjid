@@ -26,6 +26,15 @@ service firebase.storage {
       allow update, delete: if false;
     }
 
+    // Penyata bank untuk penyesuaian: AJK sahaja
+    match /masjids/{masjidId}/bank/{file} {
+      allow read: if isAjk(masjidId);
+      allow create: if roleAt(masjidId) in ['bendahari', 'penolong_bendahari']
+        && request.resource.size < 10 * 1024 * 1024
+        && (request.resource.contentType.matches('image/(png|jpeg|webp)') || request.resource.contentType == 'application/pdf');
+      allow update, delete: if false;
+    }
+
     // Logo masjid: maklumat awam, sesiapa boleh lihat; hanya Setiausaha boleh muat naik
     match /masjids/{masjidId}/logo/{file} {
       allow read: if true;

@@ -90,6 +90,18 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Penyesuaian bank bulanan: id = {masjidId}_{YYYY-MM}
+    match /bankRecs/{id} {
+      allow read: if canReadFinance(id.split('_')[0]);
+      allow write: if false;
+    }
+
+    // Daftar aset tetap
+    match /assets/{id} {
+      allow read: if canReadFinance(resource.data.masjidId);
+      allow write: if false;
+    }
+
     match /bankLines/{id} {
       allow read: if isAjk(resource.data.masjidId) || isAdmin();
       allow write: if false;

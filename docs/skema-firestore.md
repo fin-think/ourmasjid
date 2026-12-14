@@ -104,8 +104,11 @@ name, email, phone, createdAt. Profil sahaja; peranan di `memberships`.
 ### `collections/{collectionId}` (kutipan)
 masjidId, fundId, kind (`peti` \| `qr` \| `bank` \| `tunai`), amountSen, date (tarikh kutipan, boleh tarikh lepas), witnessNames (string[], saksi buka peti), slipNo, receiptNo, description, createdBy, createdAt. Tidak boleh direkod pada tempoh yang laporannya sudah dihantar.
 
-### `bankLines/{lineId}`
-masjidId, statementMonth (`2026-11`), date, description, amountSen, direction, matchedRef (id ledger atau null), status (`belum` \| `dipadan` \| `diabaikan`).
+### `bankRecs/{masjidId}_{YYYY-MM}` (penyesuaian bank bulanan)
+masjidId, month, accounts[{name, statementSen}], cashSen (tunai di tangan), items[{type: `transit` (+) \| `cek` (−) \| `lain` (±), description, amountSen}], attachments (Storage `masjids/{id}/bank/`), note (wajib jika tidak seimbang), bookSen (baki semua dana pada hujung bulan, dikira oleh Functions daripada lejar), bankSen, adjustedSen, diffSen, status (`seimbang` \| `tidak_seimbang`), savedBy, savedAt. Ditulis oleh Bendahari / Penolong Bendahari; dikunci bila laporan bulan itu dihantar. (Menggantikan `bankLines` yang tidak digunakan.)
+
+### `assets/{assetId}` (daftar aset tetap)
+masjidId, no (`AST-0001`, `masjids.assetSeq`), name, category (`tanah` \| `bangunan` \| `kenderaan` \| `peralatan` \| `perabot` \| `ict` \| `lain`), source (`beli` \| `sumbangan` \| `wakaf`), costSen (kos, atau nilai saksama untuk sumbangan/wakaf), usefulLifeYears (0 = tiada susut nilai, cth tanah), acquiredAt, fundId?, voucherNo, location, serialNo, note, status (`aktif` \| `dilupus`), disposedAt, disposalProceedsSen, disposalNote. Susut nilai garis lurus bulanan dikira semasa paparan. Ditulis oleh Bendahari / Setiausaha.
 
 ### `reports/{reportId}`
 | Medan | Jenis | Nota |

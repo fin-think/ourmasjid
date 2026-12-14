@@ -5,8 +5,9 @@ import Layout from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Baucar from './pages/Baucar.jsx';
-import Placeholder from './pages/Placeholder.jsx';
 import PengurusanAjk from './pages/PengurusanAjk.jsx';
+import Penyesuaian from './pages/Penyesuaian.jsx';
+import Aset from './pages/Aset.jsx';
 import Laporan from './pages/Laporan.jsx';
 import Kutipan from './pages/Kutipan.jsx';
 import Dana from './pages/Dana.jsx';
@@ -57,7 +58,8 @@ function AjkApp() {
         <Route path="dana" element={<Dana />} />
         <Route path="buku-tunai" element={<Navigate to="/laporan?view=buku" replace />} />
         <Route path="kutipan" element={<Kutipan />} />
-        <Route path="penyesuaian" element={<Placeholder title="Penyesuaian bank" />} />
+        <Route path="penyesuaian" element={<Penyesuaian />} />
+        <Route path="aset" element={<Aset />} />
         <Route path="laporan" element={<Laporan />} />
         <Route path="ajk" element={<PengurusanAjk />} />
         <Route path="profil" element={<ProfilMasjid />} />
